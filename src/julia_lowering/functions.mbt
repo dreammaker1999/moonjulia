@@ -1567,6 +1567,7 @@ fn compile_single_method(
     }
   }
   collect_nested_closure_capture_names(body, child_ctx.nested_captured_names)
+  analyze_def_and_use(child_ctx, body)
   let dominating_assigned = assigned_before_branch(body)
   if value_contains_goto(body) {
     let direct_assigned : Array[String] = []
@@ -1756,9 +1757,9 @@ fn compile_single_method(
       ignore(compile_value(body_stmts[i], child_ctx, child_ir, last, last))
     }
   }
+  filter_unnecessary_newvars(child_ir, child_ctx)
   child_ir.slot_header = child_ctx.slot_header()
   finalize_labels(child_ir, ctx=Some(child_ctx))
-  filter_unnecessary_newvars(child_ir, child_ctx)
   if opaque_body {
     return Some(SyntaxTree::opaque_code_info(child_ir))
   }

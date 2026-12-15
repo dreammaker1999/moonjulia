@@ -978,6 +978,12 @@ fn validate_syntax_forms(
       } else if macrocall_name(args[0]).contains("@opaque") &&
         validate_opaque_macro(args, diagnostics, scope) {
         ()
+      } else if scope.quote_depth > 0 && !scope.in_interpolation {
+        // quote 内的普通 macrocall 是被引用的语法，不在此阶段展开；
+        // 仅继续检查参数中的插值与嵌套语法。
+        for i in 1..<args.length() {
+          validate_syntax_forms(args[i], diagnostics, scope, "macrocall", i)
+        }
       } else if validate_expansion_macro(args, diagnostics, scope) {
         ()
       } else if parent_head == "lambda_param" && args.length() >= 3 {

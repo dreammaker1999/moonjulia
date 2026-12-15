@@ -44,6 +44,8 @@ pub(all) struct BindingInfo {
   mut is_assigned_once : Bool
   mut is_captured : Bool
   mut is_always_defined : Bool
+  mut unboxed : Bool
+  lambda_id : Int32
 }
 
 pub(all) struct Bindings {
@@ -52,6 +54,8 @@ pub(all) struct Bindings {
 pub fn Bindings::new() -> Self
 
 type DeclarationScope
+
+type DefUseState
 
 pub struct FinallyAction {
   on_exit : String
@@ -64,6 +68,12 @@ pub struct FinallyFrame {
   handler_depth : Int32
   catch_depth : Int32
   actions : Array[FinallyAction]
+}
+
+pub(all) struct LambdaBindings {
+  self_id : Int32
+  scope_id : Int32
+  locals_capt : Map[Int32, Bool]
 }
 
 pub(all) struct LinearIR {
@@ -84,6 +94,7 @@ pub(all) struct LinearStatement {
 pub struct LoweringContext {
   module_name : String
   bindings : Bindings
+  lambda_bindings : LambdaBindings
   slot_binding_ids : Map[Int32, Int32]
   binding_slot_ids : Map[Int32, Int32]
   predeclared_binding_ids : Map[String, Int32]
@@ -157,6 +168,7 @@ pub struct LoweringContext {
   static_assignment_counts : Map[String, Int32]
   implicit_assignment_names : Array[String]
   explicit_local_ids : Map[Int32, Bool]
+  slot_force_implicit : Map[Int32, Bool]
   default_assignment_names : Array[String]
   closure_boxed_ids : Map[Int32, Bool]
   closure_undef_ids : Map[String, Int32]

@@ -30,10 +30,10 @@ pub fn lower_expr_with_source_info(
   let ir = LinearIR::new()
   ir.source_location = first_line
   lower_in_context(value, ctx, ir, true)
-  // 先确定 slot 显示编号，再由 finalize_labels 重写 IR 中的 slot 引用。
+  // Julia compile_body：先过滤 newvar，再做 label/SSA/slot 重编号。
+  filter_unnecessary_newvars(ir, ctx)
   ir.slot_header = ctx.slot_header()
   finalize_labels(ir, ctx=Some(ctx))
-  filter_unnecessary_newvars(ir, ctx)
   ir
 }
 
@@ -96,6 +96,11 @@ fn lower_in_context(
           SyntaxTree::node("return", [SyntaxTree::leaf("nothing")]),
         )
       }
+    }
+    @expr.Value::Expr(head="module" | "baremodule", ..) => {
+      let result = emit_tmp(ctx, ir, toplevel_eval_hook([value], ctx))
+      ir.statements.push(SyntaxTree::leaf("latestworld"))
+      emit_return_value(ctx, ir, result)
     }
     @expr.Value::Expr(head="block", args~) if toplevel => {
       let statements = without_line_values(
@@ -278,6 +283,11 @@ fn emit_newvars(
 ) -> Unit {
   let names : Array[String] = []
   collect_local_names(value, names)
+  for name in ctx.implicit_assignment_names {
+    if !names.contains(name) {
+      names.push(name)
+    }
+  }
   let assigned = assigned_before_branch(
     value,
     scan_local_decls=ir.is_toplevel_thunk,
@@ -291,10 +301,32 @@ fn emit_newvars(
     if is_closure_name {
       continue
     }
-    match ctx.lookup_slot(name) {
-      Some(id) if !assigned.contains(name) =>
-        ir.statements.push(SyntaxTree::node("newvar", [ctx.slot_ref(name, id)]))
-      _ => ()
+    let is_implicit = ctx.implicit_assignment_names.contains(name)
+    if !is_implicit {
+      match ctx.lookup_slot(name) {
+        Some(id) if !assigned.contains(name) =>
+          ir.statements.push(
+            SyntaxTree::node("newvar", [ctx.slot_ref(name, id)]),
+          )
+        _ => ()
+      }
+      continue
+    }
+    if ctx.nested_captured_names.contains(name) || ctx.outer_has_slot(name) {
+      continue
+    }
+    let binding_defined = match ctx.binding_id_for_name(name) {
+      Some(binding_id) =>
+        match ctx.bindings.get(binding_id) {
+          Some(binding) => binding.is_always_defined
+          None => false
+        }
+      None => false
+    }
+    if !binding_defined && ctx.captured_indices.get(name) is None {
+      ir.statements.push(
+        SyntaxTree::node("newvar", [ctx.newvar_ref_for_binding(name)]),
+      )
     }
   }
 }
@@ -1720,7 +1752,15 @@ fn compile_expr(
     @expr.Value::Expr(head="while", args=[cond, body]) =>
       compile_while(cond, body, ctx, ir, needs_value, in_tail_pos)
     @expr.Value::Expr(head="for", args=[iterspec, body]) =>
-      compile_for(iterspec, body, ctx, ir, needs_value, in_tail_pos)
+      compile_for(
+        iterspec,
+        body,
+        ctx,
+        ir,
+        needs_value,
+        in_tail_pos,
+        emit_result=needs_value || in_tail_pos,
+      )
     @expr.Value::Expr(
       head="for_copied"
       | "typed_comprehension_for_copied",
@@ -4520,8 +4560,13 @@ fn toplevel_eval_hook(
   }
   let tree = SyntaxTree::node("toplevel", children)
   let inert = SyntaxTree::node("syntaxinert", [tree])
+  let hook_name = if ctx.flisp_compat {
+    "Main.JuliaLowering.at_eval_hook"
+  } else {
+    "JuliaLowering.at_eval_hook"
+  }
   SyntaxTree::node("call", [
-    SyntaxTree::leaf("globalref", value="JuliaLowering.at_eval_hook"),
+    SyntaxTree::leaf("globalref", value=hook_name),
     SyntaxTree::leaf("value", value=ctx.module_name),
     inert,
   ])
@@ -4551,6 +4596,8 @@ fn source_ast_template(value : @expr.Value) -> SyntaxTree {
     @expr.Value::Line(..) => SyntaxTree::leaf("nothing")
     @expr.Value::Expr(head="quote", args=[inner]) =>
       SyntaxTree::node("quote", [source_ast_template(inner)])
+    @expr.Value::Quote(inner) =>
+      SyntaxTree::node("inert", [source_ast_template(inner)])
     @expr.Value::Expr(head~, args=children) => {
       let nodes : Array[SyntaxTree] = []
       for child in children {
@@ -4568,27 +4615,42 @@ fn source_ast_template(value : @expr.Value) -> SyntaxTree {
 ///|
 fn eval_template(value : @expr.Value) -> SyntaxTree {
   match value {
-    @expr.Value::Expr(head="$", args=[inner]) =>
-      SyntaxTree::node("syntaxunquote", [eval_template(inner)])
-    @expr.Value::Expr(head="quote", args=[inner]) => eval_template(inner)
-    @expr.Value::Expr(head="block", args=children) => {
+    @expr.Value::Expr(head="quote", args=[inner]) =>
+      eval_template_depth(inner, 0)
+    _ => eval_template_depth(value, 0)
+  }
+}
+
+///|
+fn eval_template_depth(value : @expr.Value, quote_depth : Int32) -> SyntaxTree {
+  match value {
+    @expr.Value::Expr(head="$", args=[inner]) if quote_depth == 0 =>
+      SyntaxTree::node("syntaxunquote", [eval_template_depth(inner, 0)])
+    @expr.Value::Expr(head="quote", args=[inner]) =>
+      SyntaxTree::node("quote", [quote_inert_template(inner)])
+    @expr.Value::Quote(inner) =>
+      SyntaxTree::node("inert", [quote_inert_template(inner)])
+    @expr.Value::Expr(head~, args=children) => {
+      let child_depth = if head == "quote" {
+        quote_depth + 1
+      } else {
+        quote_depth
+      }
       let nodes : Array[SyntaxTree] = []
       for child in children {
         match child {
           @expr.Value::Line(..) => ()
-          _ => nodes.push(eval_template(child))
+          _ => nodes.push(eval_template_depth(child, child_depth))
         }
       }
-      SyntaxTree::node("block", nodes)
+      SyntaxTree::node(head, nodes)
     }
-    @expr.Value::Expr(head="call", args=children) => {
-      let nodes : Array[SyntaxTree] = []
-      for child in children {
-        nodes.push(eval_template(child))
+    @expr.Value::Sym(name) =>
+      if quote_depth > 0 {
+        SyntaxTree::leaf("value", value=name)
+      } else {
+        SyntaxTree::leaf("syntaxsymbol", value=name)
       }
-      SyntaxTree::node("call", nodes)
-    }
-    @expr.Value::Sym(name) => SyntaxTree::leaf("syntaxsymbol", value=name)
     @expr.Value::Line(..) => SyntaxTree::leaf("nothing")
     _ => SyntaxTree::leaf("value", value=@expr.serialize(value))
   }
@@ -4623,27 +4685,51 @@ fn compile_at_eval(
   }
   let unquoted : Array[@expr.Value] = []
   eval_unquote_values(quoted, unquoted)
-  let interpolations : Array[SyntaxTree] = []
+  let interpolation_svecs : Array[SyntaxTree] = []
   for value in unquoted {
-    let node = compile_value(value, ctx, ir, true, false).unwrap_or(
+    let (expression, splatted) = match value {
+      @expr.Value::Expr(head="...", args=[inner]) => (inner, true)
+      _ => (value, false)
+    }
+    let node = compile_value(expression, ctx, ir, true, false).unwrap_or(
       SyntaxTree::leaf("nothing"),
     )
-    if node.head == "globalref" || node.head == "slot" {
-      interpolations.push(emit_tmp(ctx, ir, node))
+    let arg = if node.head == "globalref" || node.head == "slot" {
+      emit_tmp(ctx, ir, node)
     } else if is_valid_body_argument(ctx, node) {
-      interpolations.push(node)
+      node
     } else {
-      interpolations.push(emit_tmp(ctx, ir, node))
+      emit_tmp(ctx, ir, node)
+    }
+    if splatted {
+      interpolation_svecs.push(
+        emit_tmp(
+          ctx,
+          ir,
+          SyntaxTree::node("call", [
+            SyntaxTree::leaf("core", value="_apply_iterate"),
+            SyntaxTree::leaf("top", value="iterate"),
+            SyntaxTree::leaf("core", value="svec"),
+            arg,
+          ]),
+        ),
+      )
+    } else {
+      interpolation_svecs.push(emit_tmp(ctx, ir, core_call("svec", [arg])))
     }
   }
-  let vals = emit_tmp(ctx, ir, core_call("svec", interpolations))
-  let vals_outer = emit_tmp(ctx, ir, core_call("svec", [vals]))
+  let vals_outer = emit_tmp(ctx, ir, core_call("svec", interpolation_svecs))
   let template = eval_template(quoted)
+  let interpolate_name = if ctx.flisp_compat {
+    "Main.JuliaLowering.interpolate_syntax"
+  } else {
+    "JuliaLowering.interpolate_syntax"
+  }
   let interpolated = emit_tmp(
     ctx,
     ir,
     SyntaxTree::node("call", [
-      SyntaxTree::leaf("globalref", value="JuliaLowering.interpolate_syntax"),
+      SyntaxTree::leaf("globalref", value=interpolate_name),
       SyntaxTree::node("syntaxinert", [template]),
       vals_outer,
     ]),

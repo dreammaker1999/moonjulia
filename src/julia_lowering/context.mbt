@@ -20,6 +20,7 @@ pub struct FinallyFrame {
 pub struct LoweringContext {
   module_name : String
   bindings : Bindings
+  lambda_bindings : LambdaBindings
   // slot 创建顺序中的原始 ID 与 BindingId 一一对应；当前两者数值相同，
   // 但语义分离，后续作用域预声明可以先分配 BindingId 再创建 slot。
   slot_binding_ids : Map[Int32, Int32]
@@ -107,6 +108,7 @@ pub struct LoweringContext {
   // 当前 lambda 直接赋值引入的隐式局部；仅用于最终 slot 排序。
   implicit_assignment_names : Array[String]
   explicit_local_ids : Map[Int32, Bool]
+  slot_force_implicit : Map[Int32, Bool]
   default_assignment_names : Array[String]
   closure_boxed_ids : Map[Int32, Bool]
   closure_undef_ids : Map[String, Int32]
@@ -132,6 +134,7 @@ pub fn LoweringContext::new(
   {
     module_name,
     bindings: Bindings::new(),
+    lambda_bindings: { self_id: 0, scope_id: 1, locals_capt: Map([]), },
     slot_binding_ids: Map([]),
     binding_slot_ids: Map([]),
     predeclared_binding_ids: Map([]),
@@ -205,6 +208,7 @@ pub fn LoweringContext::new(
     static_assignment_counts: Map([]),
     implicit_assignment_names: [],
     explicit_local_ids: Map([]),
+    slot_force_implicit: Map([]),
     default_assignment_names: [],
     closure_boxed_ids: Map([]),
     closure_undef_ids: Map([]),
@@ -329,6 +333,14 @@ fn LoweringContext::declare_slot(
 }
 
 ///|
+fn LoweringContext::force_implicit_slot_sort(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_force_implicit.set(id, true)
+}
+
+///|
 fn LoweringContext::new_internal_slot(self : LoweringContext) -> SyntaxTree {
   self.new_named_internal_slot("")
 }
@@ -376,7 +388,7 @@ fn LoweringContext::predeclare_binding(
   self : LoweringContext,
   name : String,
 ) -> Int32 {
-  match self.predeclared_binding_ids.get(name) {
+  let id = match self.predeclared_binding_ids.get(name) {
     Some(id) => id
     None => {
       let id = self.bindings.add(name, "local")
@@ -384,6 +396,16 @@ fn LoweringContext::predeclare_binding(
       id
     }
   }
+  match self.pending_source_assignments.get(name) {
+    Some(count) => {
+      for _ in 0..<count {
+        self.bindings.add_assign(id)
+      }
+      ignore(self.pending_source_assignments.remove(name))
+    }
+    None => ()
+  }
+  id
 }
 
 ///|
@@ -398,6 +420,17 @@ fn LoweringContext::newvar_ref_for_binding(
       let binding_id = self.predeclare_binding(name)
       SyntaxTree::slot_leaf("0/" + name, binding_id)
     }
+  }
+}
+
+///|
+fn LoweringContext::binding_id_for_name(
+  self : LoweringContext,
+  name : String,
+) -> Int32? {
+  match self.lookup_slot(name) {
+    Some(slot_id) => Some(self.binding_id_for_slot(slot_id))
+    None => self.predeclared_binding_ids.get(name)
   }
 }
 
@@ -557,17 +590,62 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
       _ => ()
     }
   }
-  implicit_ids.sort_by(fn(left, right) {
-    let left_name = self.slots[left - 1]
-    let right_name = self.slots[right - 1]
-    if string_lex_less(left_name, right_name) {
-      -1
-    } else if string_lex_less(right_name, left_name) {
-      1
-    } else {
-      0
+  for i in 0..<self.slots.length() {
+    let id = i + 1
+    if self.slot_force_implicit.contains(id) &&
+      !implicit_ids.contains(id) &&
+      !ordered_ids.contains(id) {
+      implicit_ids.push(id)
     }
-  })
+  }
+  if !self.default_assignment_names.is_empty() {
+    // 关键字 body 的默认值 binding 由 desugaring 按参数顺序建立，不能再按
+    // 名字排序；其余结构绑定仍保留原 slot 顺序。
+    let ordered_default_ids : Array[Int32] = []
+    for name in self.default_assignment_names {
+      match self.slot_ids.get(name) {
+        Some(id) if implicit_ids.contains(id) &&
+          !ordered_default_ids.contains(id) => ordered_default_ids.push(id)
+        _ => ()
+      }
+    }
+    let remaining_ids : Array[Int32] = []
+    for id in implicit_ids {
+      if !ordered_default_ids.contains(id) {
+        remaining_ids.push(id)
+      }
+    }
+    remaining_ids.sort_by(fn(left, right) {
+      let left_name = self.slots[left - 1]
+      let right_name = self.slots[right - 1]
+      if string_lex_less(left_name, right_name) {
+        -1
+      } else if string_lex_less(right_name, left_name) {
+        1
+      } else {
+        0
+      }
+    })
+    implicit_ids.clear()
+    for id in ordered_default_ids {
+      implicit_ids.push(id)
+    }
+    for id in remaining_ids {
+      implicit_ids.push(id)
+    }
+  } else {
+    implicit_ids.sort_by(fn(left, right) {
+      let left_name = self.slots[left - 1]
+      let right_name = self.slots[right - 1]
+      if string_lex_less(left_name, right_name) {
+        -1
+      } else if string_lex_less(right_name, left_name) {
+        1
+      } else {
+        0
+      }
+    })
+  }
   let local_ids : Array[Int32] = []
   for i in 0..<self.slots.length() {
     let id = i + 1

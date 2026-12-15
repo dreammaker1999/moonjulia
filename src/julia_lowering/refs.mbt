@@ -836,6 +836,7 @@ fn new_destructuring_state_slot(ctx : LoweringContext) -> SyntaxTree {
     Some(slot) => slot
     None => {
       let id = ctx.declare_slot("", always_defined=true, fresh=true)
+      ctx.force_implicit_slot_sort(id)
       ctx.slot_ref("", id)
     }
   }
@@ -873,11 +874,11 @@ fn compile_indexed_destructuring(
         SyntaxTree::leaf("nothing"),
       )
   }
-  let rhs_needs_tmp = preserved_rhs is None &&
-    (match rhs {
-      @expr.Value::Sym(_) => false
-      _ => true
-    })
+  let rhs_is_global_name = match rhs {
+    @expr.Value::Sym(_) => rhs_value.head != "slot"
+    _ => false
+  }
+  let rhs_needs_tmp = preserved_rhs is None && !rhs_is_global_name
   let rhs_ssa = if rhs_needs_tmp {
     emit_tmp(ctx, ir, rhs_value)
   } else if is_valid_body_argument(ctx, rhs_value) {
@@ -889,6 +890,11 @@ fn compile_indexed_destructuring(
   let mut state_id = match initial_state {
     Some(slot) => slot_id_of(slot)
     None => 0
+  }
+  if state_slot.is_none() && lhs_items.length() > 1 {
+    let slot = new_destructuring_state_slot(ctx)
+    state_id = slot_id_of(slot)
+    state_slot = Some(slot)
   }
   let mut has_state = false
   let state_assignment_count = destructure_state_assignment_count(lhs_items)

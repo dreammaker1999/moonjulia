@@ -304,6 +304,8 @@ fn print_leaf(tree : SyntaxTree, module_name : String) -> String {
       if value.has_prefix("Base.") ||
         value.has_prefix("Core.") ||
         value.has_prefix("JuliaLowering.") ||
+        value.has_prefix("Main.JuliaLowering.") ||
+        value.has_prefix("Main.Base.") ||
         value.has_prefix("top.") {
         value
       } else {

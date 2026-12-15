@@ -258,6 +258,23 @@ fn compile_keyword_call(
   // expand_kw_call 先对整个调用执行 remove_argument_side_effects：
   // 生成器、复杂调用等非 effect-free 参数在 NamedTuple 之前物化。
   let positional_overrides : Map[Int32, SyntaxTree] = Map([])
+  if positional.length() > 1 {
+    let callee_needs_temp = match positional[0] {
+      @expr.Value::Sym(_) | @expr.Value::Global(..) => false
+      _ => true
+    }
+    if callee_needs_temp {
+      let callee = compile_value(positional[0], ctx, ir, true, false).unwrap_or(
+        SyntaxTree::leaf("nothing"),
+      )
+      let callee = if callee.head == "ssavalue" {
+        callee
+      } else {
+        emit_tmp(ctx, ir, callee)
+      }
+      positional_overrides.set(0, callee)
+    }
+  }
   for i in 1..<positional.length() {
     let needs_temp = match positional[i] {
       @expr.Value::Sym(_)

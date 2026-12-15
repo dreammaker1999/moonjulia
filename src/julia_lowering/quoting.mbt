@@ -48,11 +48,14 @@ fn compile_quote(
 fn quote_contains_interpolation(value : @expr.Value) -> Bool {
   match value {
     @expr.Value::Expr(head="$", ..) => true
-    @expr.Value::Expr(head=".", args=[_, rhs]) =>
-      match rhs {
+    @expr.Value::Expr(head=".", args=[base, rhs]) => {
+      let base_has_interpolation = quote_contains_interpolation(base)
+      let rhs_has_interpolation = match rhs {
         @expr.Value::Quote(inner) => quote_contains_interpolation(inner)
         _ => quote_contains_interpolation(rhs)
       }
+      base_has_interpolation || rhs_has_interpolation
+    }
     @expr.Value::Quote(_) => false
     @expr.Value::Expr(head="quote", args=children) => {
       // 内层 quote 的 `$$` 仍需要外层构造表达式。
@@ -178,15 +181,26 @@ fn compile_quote_node(
           ) if depth == 1 && i == last_expr_index => splatted = Some(inner)
           _ => {
             let child_dot_rhs = head == "." && i == 1
-            nodes.push(
-              compile_quote_node(
-                children[i],
-                child_depth,
-                child_dot_rhs,
-                ctx,
-                ir,
-              ),
-            )
+            if child_dot_rhs &&
+              children[i] is @expr.Value::Quote(name) &&
+              value_is_macro_name_path(value) {
+              let quoted = quote_inert_template(name)
+              let inner_inert = SyntaxTree::node("inert", [quoted])
+              let outer_inert = SyntaxTree::node("inert", [inner_inert])
+              nodes.push(
+                emit_tmp(ctx, ir, SyntaxTree::node("copyast", [outer_inert])),
+              )
+            } else {
+              nodes.push(
+                compile_quote_node(
+                  children[i],
+                  child_depth,
+                  child_dot_rhs,
+                  ctx,
+                  ir,
+                ),
+              )
+            }
           }
         }
       }
@@ -220,6 +234,20 @@ fn compile_quote_node(
         Some(node) => node
         None => SyntaxTree::leaf("value", value=@expr.serialize(value))
       }
+  }
+}
+
+///|
+/// 判断当前 `.` 节点是否是 macrocall 的限定宏名。普通 quoted field 名称
+/// 与宏名在 Expr 表示中需要不同的引用包装。
+fn value_is_macro_name_path(value : @expr.Value) -> Bool {
+  match value {
+    @expr.Value::Expr(head=".", args=[_, @expr.Value::Quote(name)]) =>
+      match name {
+        @expr.Value::Sym(text) => text.starts_with("@")
+        _ => false
+      }
+    _ => false
   }
 }
 

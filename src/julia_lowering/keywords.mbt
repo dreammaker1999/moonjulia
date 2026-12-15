@@ -1080,14 +1080,34 @@ fn emit_kwcall_ir(
         SyntaxTree::node("call", [SyntaxTree::leaf("core", value="throw"), err])
       }
     }
-    let default = if default.head == "slot" {
+    let default_is_slot = default.head == "slot"
+    let default = if default_is_slot {
       emit_tmp(ctx, ir, default)
     } else if ordered {
       default
     } else {
       valid_kw_rhs(default, ctx, ir)
     }
-    ir.statements.push(SyntaxTree::node("=", [tmp, default]))
+    let folded_default = if !default_is_slot && default.head == "ssavalue" {
+      match take_last_ssa_rvalue(ir, default) {
+        Some(rhs) if rhs.head == "call" &&
+          rhs.children().get(0) is Some(callee) &&
+          callee.head == "top" &&
+          callee.value.unwrap_or("") == "getindex" => Some(rhs)
+        Some(rhs) => {
+          let id = default.value.unwrap_or("")
+          ir.statements.push(SyntaxTree::labeled_node("ssa_def", id, [rhs]))
+          None
+        }
+        None => None
+      }
+    } else {
+      None
+    }
+    match folded_default {
+      Some(rhs) => ir.statements.push(SyntaxTree::node("=", [tmp, rhs]))
+      None => ir.statements.push(SyntaxTree::node("=", [tmp, default]))
+    }
     ir.statements.push(SyntaxTree::labeled_node("label", done.to_string(), []))
     if ordered {
       let named = kw_slot(ctx, name)

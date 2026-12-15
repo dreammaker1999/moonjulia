@@ -67,9 +67,17 @@ fn compile_while(
   let cond_exit_label = ctx.fresh_label()
   let break_label = ctx.fresh_label()
   let continue_label = ctx.fresh_label()
-  // JuliaLowering 在编译循环体前创建结果 slot，因此其编号早于 finally tag。
-  let result = ctx.new_named_internal_slot("")
-  let result_id = slot_id_of(result)
+  // 只有需要循环值时才建立 result slot；语句位置的循环直接在出口继续。
+  let needs_result = needs_value || in_tail_pos
+  let result = if needs_result {
+    Some(ctx.new_named_internal_slot(""))
+  } else {
+    None
+  }
+  let result_id = match result {
+    Some(slot) => slot_id_of(slot)
+    None => 0
+  }
   let top_marker = SyntaxTree::labeled_node("label", top_label.to_string(), [])
   ir.statements.push(top_marker)
   compile_condition_branches(cond, cond_exit_label, ctx, ir)
@@ -90,15 +98,26 @@ fn compile_while(
   ir.statements.push(
     SyntaxTree::labeled_node("label", cond_exit_label.to_string(), []),
   )
-  let result = finalize_loop_result_setup(
-    ctx,
-    ir,
-    result,
-    result_id,
-    true,
-    Some(break_label),
-    ctx.finally_frames.is_empty(),
-  )
+  let result = match result {
+    Some(slot) =>
+      finalize_loop_result_setup(
+        ctx,
+        ir,
+        slot,
+        result_id,
+        true,
+        Some(break_label),
+        ctx.finally_frames.is_empty(),
+      )
+    None => {
+      if ctx.finally_frames.is_empty() {
+        ir.statements.push(
+          SyntaxTree::labeled_node("label", break_label.to_string(), []),
+        )
+      }
+      SyntaxTree::leaf("nothing")
+    }
+  }
   if in_tail_pos {
     emit_return_value(ctx, ir, result)
     None
@@ -318,6 +337,7 @@ fn compile_for_one(
   }
   let iter_state = ctx.new_named_internal_slot("")
   let iter_id = slot_id_of(iter_state)
+  ctx.force_implicit_slot_sort(iter_id)
   let initial = top_call("iterate", [iterable_node])
   ir.statements.push(SyntaxTree::node("=", [iter_state, initial]))
   ctx.mark_slot_defined(iter_id)

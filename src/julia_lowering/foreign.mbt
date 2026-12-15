@@ -157,7 +157,8 @@ fn compile_ccall(
       }
     } else {
       let type_node = type_nodes[i]
-      let arg_node = if is_valid_body_argument(ctx, compiled) {
+      let arg_node = if is_valid_body_argument(ctx, compiled) &&
+        call_arg_is_const_read(ctx, compiled, all_simple=false) {
         compiled
       } else {
         emit_tmp(ctx, ir, compiled)
@@ -179,18 +180,23 @@ fn compile_ccall(
       }
     }
   }
-  let unsafe_args : Array[SyntaxTree] = []
+  // desugaring 先把所有 cconvert 写入语句，再把 unsafe_convert 作为
+  // foreigncall 参数线性化；不能在同一循环里交错发出两组调用。
+  let unsafe_calls : Array[SyntaxTree?] = []
   for i in 0..<call_args.length() {
     if i < raw_any.length() && raw_any[i] {
-      unsafe_args.push(cconverted[i])
+      unsafe_calls.push(None)
     } else {
-      unsafe_args.push(
-        emit_tmp(
-          ctx,
-          ir,
-          top_call("unsafe_convert", [type_nodes[i], cconverted[i]]),
-        ),
+      unsafe_calls.push(
+        Some(top_call("unsafe_convert", [type_nodes[i], cconverted[i]])),
       )
+    }
+  }
+  let unsafe_args : Array[SyntaxTree] = []
+  for i in 0..<unsafe_calls.length() {
+    match unsafe_calls[i] {
+      None => unsafe_args.push(cconverted[i])
+      Some(call) => unsafe_args.push(emit_tmp(ctx, ir, call))
     }
   }
   let expanded_type_nodes : Array[SyntaxTree] = []

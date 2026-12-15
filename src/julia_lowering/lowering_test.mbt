@@ -80,3 +80,13 @@ test "JuliaLowering function code info" {
     "13  (return %₁₂)",
   )
 }
+
+///|
+test "JuliaLowering def-use proves destructured locals defined" {
+  let ir = lower_source_for_test(
+    "function f(ex)\n    b, def = ex\n    return (b, def)\nend",
+  )
+  assert_true(ir.contains("/b(single_assign)"))
+  assert_true(ir.contains("/def(single_assign)"))
+  assert_true(!ir.contains("(newvar slot"))
+}

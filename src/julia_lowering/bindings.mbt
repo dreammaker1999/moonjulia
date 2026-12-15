@@ -13,6 +13,16 @@ pub(all) struct BindingInfo {
   mut is_assigned_once : Bool
   mut is_captured : Bool
   mut is_always_defined : Bool
+  mut unboxed : Bool
+  lambda_id : Int32
+}
+
+///|
+/// JuliaLowering `LambdaBindings`：当前 lambda 引用到的绑定及是否被内层捕获。
+pub(all) struct LambdaBindings {
+  self_id : Int32
+  scope_id : Int32
+  locals_capt : Map[Int32, Bool]
 }
 
 ///|
@@ -53,6 +63,8 @@ fn Bindings::add(
     is_assigned_once: false,
     is_captured: false,
     is_always_defined,
+    unboxed: false,
+    lambda_id: 0,
   })
   id
 }
