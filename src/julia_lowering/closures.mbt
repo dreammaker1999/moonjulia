@@ -1680,6 +1680,24 @@ fn collect_closure_assigned_names(
 }
 
 ///|
+/// 统计当前作用域中的静态赋值次数；跳过嵌套函数与 quote。
+fn collect_static_assignment_names(value : @expr.Value, names : Array[String]) -> Unit {
+  match value {
+    @expr.Value::Expr(head="=" | "+=" | "-=" | "*=" | "/=" | "//=" | "^=", args=[lhs, rhs]) => {
+      collect_assigned_lhs_names(lhs, names)
+      collect_static_assignment_names(rhs, names)
+    }
+    @expr.Value::Expr(head="function" | "->", ..) => ()
+    @expr.Value::Expr(head="quote", ..) | @expr.Value::Quote(_) => ()
+    @expr.Value::Expr(args~) =>
+      for child in args {
+        collect_static_assignment_names(child, names)
+      }
+    _ => ()
+  }
+}
+
+///|
 /// 参数是否建立 argmap 取决于整个作用域的赋值，包括内层闭包对捕获参数的赋值。
 fn collect_nested_closure_capture_names(
   value : @expr.Value,

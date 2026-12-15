@@ -1540,6 +1540,12 @@ fn compile_single_method(
   predeclare_locals(body, child_ctx)
   predeclare_anonymous_closure_slots(body, child_ctx)
   collect_closure_assigned_names(body, child_ctx.locally_assigned_names)
+  let static_assigned_names : Array[String] = []
+  collect_static_assignment_names(body, static_assigned_names)
+  for name in static_assigned_names {
+    let count = child_ctx.static_assignment_counts.get(name).unwrap_or(0)
+    child_ctx.static_assignment_counts.set(name, count + 1)
+  }
   for name in child_ctx.locally_assigned_names {
     if child_ctx.implicit_assignment_names.contains(name) {
       continue

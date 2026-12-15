@@ -1803,12 +1803,23 @@ fn call_arg_is_const_read(
   value : SyntaxTree,
   all_simple~ : Bool,
 ) -> Bool {
-  if all_simple || value.head != "slot" {
+  if value.head != "slot" {
     return true
   }
-  let id = slot_id_of(value)
-  let assignments = ctx.slot_assignment_count.get(id).unwrap_or(0)
-  ctx.slot_argument.get(id).unwrap_or(false) || assignments <= 1
+  let name = match value.value.unwrap_or("").split("/").to_array().last() {
+    Some(name) => name.to_string()
+    None => ""
+  }
+  let id = ctx.slot_ids.get(name).unwrap_or(slot_id_of(value))
+  let assignments = ctx.static_assignment_counts.get(name).unwrap_or(
+    ctx.slot_assignment_count.get(id).unwrap_or(0),
+  )
+  let is_remapped = ctx.slot_is_remapped_argument.get(id).unwrap_or(false)
+  let is_parameter = ctx.slot_argument.get(id).unwrap_or(false) && !is_remapped
+  if is_remapped || (!is_parameter && assignments > 1) {
+    return false
+  }
+  all_simple || is_parameter || assignments <= 1
 }
 
 ///|

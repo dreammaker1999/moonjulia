@@ -592,7 +592,10 @@ fn compile_property_assignment(
     Some(node) => node
     None => SyntaxTree::leaf("nothing")
   }
-  let rhs_node = if is_valid_body_argument(ctx, rhs_value) {
+  let rhs_node = if is_valid_body_argument(ctx, rhs_value) &&
+    call_arg_is_const_read(ctx, rhs_value, all_simple=false) {
+    rhs_value
+  } else if rhs_value.head == "ssavalue" {
     rhs_value
   } else {
     emit_tmp(ctx, ir, rhs_value)

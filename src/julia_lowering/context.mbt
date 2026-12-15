@@ -95,6 +95,7 @@ pub struct LoweringContext {
   mut keyword_body_ref_name : String?
   mut closure_self_name : String
   locally_assigned_names : Array[String]
+  static_assignment_counts : Map[String, Int32]
   // 当前 lambda 直接赋值引入的隐式局部；仅用于最终 slot 排序。
   implicit_assignment_names : Array[String]
   explicit_local_ids : Map[Int32, Bool]
@@ -188,6 +189,7 @@ pub fn LoweringContext::new(
     keyword_body_ref_name: None,
     closure_self_name: "#self#",
     locally_assigned_names: [],
+    static_assignment_counts: Map([]),
     implicit_assignment_names: [],
     explicit_local_ids: Map([]),
     default_assignment_names: [],
