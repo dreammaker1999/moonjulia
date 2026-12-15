@@ -13,11 +13,13 @@ pub fn lower_expr(@expr.Value) -> LinearIR
 
 pub fn lower_expr_with_source(@expr.Value, String) -> LinearIR
 
+pub fn lower_expr_with_source_info(@expr.Value, String, first_line? : Int32, filename? : String, flisp_compat? : Bool) -> LinearIR
+
 pub fn parse_source_value(String, filename? : String, first_line? : Int32, version? : (Int32, Int32)) -> @expr.Value?
 
 pub fn print_ir(LinearIR, module_name? : String, method_filter? : String) -> String
 
-pub fn render_lowering_diagnostic(LoweringDiagnostic, String) -> String
+pub fn render_lowering_diagnostic(LoweringDiagnostic, String, filename? : String, first_line? : Int32, full_source? : String, absolute_line? : Int32?) -> String
 
 pub fn reset_lowering_counters() -> Unit
 
@@ -108,12 +110,17 @@ pub struct LoweringContext {
   mut ctor_typevar_names : Array[String]
   mut ctor_pending_count : Int32
   ctor_typevar_local_ids : Array[Int32]
+  ctor_convert_temp_ids : Array[Int32]
+  let_binding_ids : Array[Int32]
   ctor_new_temps : Array[SyntaxTree]
   mut new_splat_conversion : Bool
   mut in_struct_type_info : Bool
   mut in_typegroup_def : Bool
   mut source_text : String
   source_line_offset : Int32
+  mut source_first_line : Int32
+  mut source_filename : String
+  mut flisp_compat : Bool
   mut index_array : SyntaxTree?
   mut index_position : Int32
   mut index_count : Int32
@@ -123,6 +130,9 @@ pub struct LoweringContext {
   mut keyword_body_ref_name : String?
   mut closure_self_name : String
   locally_assigned_names : Array[String]
+  static_assignment_counts : Map[String, Int32]
+  implicit_assignment_names : Array[String]
+  explicit_local_ids : Map[Int32, Bool]
   default_assignment_names : Array[String]
   closure_boxed_ids : Map[Int32, Bool]
   closure_undef_ids : Map[String, Int32]
@@ -149,6 +159,7 @@ pub struct LoweringDiagnostic {
 }
 pub fn LoweringDiagnostic::line(Self) -> Int32
 pub fn LoweringDiagnostic::message(Self) -> String
+pub fn LoweringDiagnostic::target_kind(Self) -> String
 
 type StaticMacro
 

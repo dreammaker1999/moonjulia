@@ -119,12 +119,13 @@ fn compile_updating_assignment(
   let mut direct_slot_call = false
   if !dotted && !needs_value && !in_tail_pos {
     match update_base {
-      @expr.Value::Sym(name) if ctx.captured_indices.get(name) is None && !ctx.outer_has_slot(name) && ctx.lookup_slot(name) is Some(_) => {
+      @expr.Value::Sym(name) if ctx.captured_indices.get(name) is None &&
+        !ctx.outer_has_slot(name) &&
+        ctx.lookup_slot(name) is Some(_) =>
         if !call_arg_is_const_read(ctx, lhs_node, all_simple=false) {
           update_arg_node = emit_tmp(ctx, ir, lhs_node)
           direct_slot_call = true
         }
-      }
       _ => ()
     }
   }
