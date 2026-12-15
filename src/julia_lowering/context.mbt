@@ -95,6 +95,9 @@ pub struct LoweringContext {
   mut keyword_body_ref_name : String?
   mut closure_self_name : String
   locally_assigned_names : Array[String]
+  // 当前 lambda 直接赋值引入的隐式局部；仅用于最终 slot 排序。
+  implicit_assignment_names : Array[String]
+  explicit_local_ids : Map[Int32, Bool]
   default_assignment_names : Array[String]
   closure_boxed_ids : Map[Int32, Bool]
   closure_undef_ids : Map[String, Int32]
@@ -185,6 +188,8 @@ pub fn LoweringContext::new(
     keyword_body_ref_name: None,
     closure_self_name: "#self#",
     locally_assigned_names: [],
+    implicit_assignment_names: [],
+    explicit_local_ids: Map([]),
     default_assignment_names: [],
     closure_boxed_ids: Map([]),
     closure_undef_ids: Map([]),
@@ -421,6 +426,29 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
       ordered_ids.push(id)
     }
   }
+  let implicit_ids : Array[Int32] = []
+  for name in self.implicit_assignment_names {
+    match self.slot_ids.get(name) {
+      Some(id) if !ordered_ids.contains(id) &&
+        !self.ctor_typevar_local_ids.contains(id) &&
+        !self.slot_type_is_convert_tmp(id) &&
+        !self.slot_is_remapped_argument.get(id).unwrap_or(false) =>
+        implicit_ids.push(id)
+      _ => ()
+    }
+  }
+  implicit_ids.sort_by(fn(left, right) {
+    let left_name = self.slots[left - 1]
+    let right_name = self.slots[right - 1]
+    if string_lex_less(left_name, right_name) {
+      -1
+    } else if string_lex_less(right_name, left_name) {
+      1
+    } else {
+      0
+    }
+  })
+  let local_ids : Array[Int32] = []
   for i in 0..<self.slots.length() {
     let id = i + 1
     if !self.slot_argument.get(id).unwrap_or(false) &&
@@ -428,6 +456,15 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
       !ctor_temp_ids.contains(id) &&
       !self.let_binding_ids.contains(id) &&
       !self.slot_type_is_convert_tmp(id) {
+      local_ids.push(id)
+    }
+  }
+  let mut implicit_index = 0
+  for id in local_ids {
+    if implicit_ids.contains(id) && implicit_index < implicit_ids.length() {
+      ordered_ids.push(implicit_ids[implicit_index])
+      implicit_index += 1
+    } else {
       ordered_ids.push(id)
     }
   }

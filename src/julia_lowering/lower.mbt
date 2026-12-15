@@ -121,10 +121,20 @@ fn predeclare_locals(value : @expr.Value, ctx : LoweringContext) -> Unit {
   match value {
     @expr.Value::Expr(head="local", args~) =>
       for arg in args {
-        match arg {
-          @expr.Value::Expr(head="=", args=[lhs, _]) =>
-            declare_binding(lhs, ctx, false)
-          _ => declare_binding(arg, ctx, false)
+        let target = match arg {
+          @expr.Value::Expr(head="=", args=[lhs, _]) => lhs
+          _ => arg
+        }
+        declare_binding(target, ctx, false)
+        if ctx.in_function_method {
+          let names : Array[String] = []
+          collect_assigned_lhs_names(target, names)
+          for name in names {
+            match ctx.lookup_slot(name) {
+              Some(id) => ctx.explicit_local_ids.set(id, true)
+              None => ()
+            }
+          }
         }
       }
     @expr.Value::Expr(head="let", args=[bindings, body]) => {

@@ -401,9 +401,26 @@ fn main {
                 method_filter=decode_b64_field(fields[3]),
               )
             } else {
+              let full_source = if filename.is_empty() {
+                ""
+              } else {
+                @fs.read_file_to_string(filename) catch {
+                  _ => ""
+                }
+              }
+              let diagnostic_absolute_line = if fields.length() > 9 &&
+                diags[0].target_kind() == "module" {
+                Some(start_line)
+              } else {
+                None
+              }
               let rendered = @julia_lowering.render_lowering_diagnostic(
                 diags[0],
                 input,
+                filename~,
+                first_line=start_line,
+                full_source~,
+                absolute_line=diagnostic_absolute_line,
               )
               // 整文件录制器捕获 lower() 异常并加 `LOWER_ERROR: ` 前缀；
               // 官方黄金用例则直接比较诊断渲染文本。

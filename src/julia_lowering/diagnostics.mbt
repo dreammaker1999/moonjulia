@@ -24,6 +24,11 @@ pub fn LoweringDiagnostic::line(self : LoweringDiagnostic) -> Int32 {
 }
 
 ///|
+pub fn LoweringDiagnostic::target_kind(self : LoweringDiagnostic) -> String {
+  self.target_kind
+}
+
+///|
 pub fn validate_lowering(value : @expr.Value) -> Array[LoweringDiagnostic] {
   let diagnostics : Array[LoweringDiagnostic] = []
   let defined_macro_names : Array[String] = []
@@ -5576,16 +5581,40 @@ fn value_line(value : @expr.Value) -> Int32 {
 pub fn render_lowering_diagnostic(
   diagnostic : LoweringDiagnostic,
   source : String,
+  filename~ : String = "",
+  first_line~ : Int32 = 1,
+  full_source~ : String = "",
+  absolute_line~ : Int32? = None,
 ) -> String {
+  let fragment_line_count = source.split("\n").to_array().length()
+  let source = if full_source.is_empty() { source } else { full_source }
+  let source_first_line = if full_source.is_empty() { first_line } else { 1 }
   let lines = source.split("\n").to_array()
-  let mark_line = if diagnostic.line > 0 { diagnostic.line } else { 1 }
-  let start_line = if diagnostic.span_line > 0 &&
-    diagnostic.span_line <= mark_line {
+  let relative_mark_line = if diagnostic.line > 0 { diagnostic.line } else { 1 }
+  let mark_line = match absolute_line {
+    Some(line) if !filename.is_empty() => line
+    _ => relative_mark_line + source_first_line - 1
+  }
+  let location = if filename.is_empty() {
+    "@ :" + mark_line.to_string()
+  } else {
+    "@ " + filename + ":" + mark_line.to_string()
+  }
+  let relative_span_line = if diagnostic.span_line > 0 {
     diagnostic.span_line
+  } else {
+    relative_mark_line
+  }
+  let absolute_span_line = match absolute_line {
+    Some(_) if !filename.is_empty() => mark_line
+    _ => relative_span_line + source_first_line - 1
+  }
+  let start_line = if absolute_span_line > 0 && absolute_span_line <= mark_line {
+    absolute_span_line
   } else {
     mark_line
   }
-  let out : Array[String] = [diagnostic.message, "@ :" + mark_line.to_string()]
+  let out : Array[String] = [diagnostic.message, location]
   if diagnostic.span_kind == "tombstone" {
     return out.join("\n") + "\n└───Expression: ::tombstone"
   }
@@ -5768,13 +5797,26 @@ pub fn render_lowering_diagnostic(
       "\nCaused by: " +
       diagnostic.message
   }
-  if diagnostic.target_kind == "module" && mark_line == 1 {
-    let end_line = find_module_end_line(lines, mark_line)
+  if diagnostic.target_kind == "module" &&
+    (mark_line == 1 || !filename.is_empty()) {
+    let end_line = if filename.is_empty() {
+      find_module_end_line(lines, mark_line)
+    } else {
+      mark_line + fragment_line_count - 1
+    }
     if end_line > mark_line {
       out.clear()
       out.push(diagnostic.message)
-      out.push("@ :" + mark_line.to_string())
-      let first = lines[0].to_owned()
+      out.push(location)
+      if !filename.is_empty() {
+        let context_start = if mark_line > 2 { mark_line - 2 } else { 1 }
+        let mut n = context_start
+        while n < mark_line {
+          out.push(lines[n - 1].to_owned())
+          n += 1
+        }
+      }
+      let first = lines[mark_line - 1].to_owned()
       let opening = "┌" +
         String::make(
           if first.length() > 1 {
@@ -5799,7 +5841,13 @@ pub fn render_lowering_diagnostic(
       }
       let end_text = lines[end_line - 1]
       out.push(end_text.to_owned())
-      let dashes = if end_text.length() > 2 { end_text.length() - 2 } else { 0 }
+      let dashes = if end_text.trim_start().has_prefix("end") {
+        1
+      } else if end_text.trim().length() > 2 {
+        end_text.trim().length() - 2
+      } else {
+        0
+      }
       out.push("#" + String::make(dashes, '─') + "┘")
       return out.join("\n")
     }
@@ -5817,7 +5865,7 @@ pub fn render_lowering_diagnostic(
       }
       let out : Array[String] = [
         diagnostic.message,
-        "@ :" + mark_line.to_string(),
+        location,
         context_text,
         "#" +
         String::make(if indent > 0 { indent - 1 } else { 0 }, ' ') +

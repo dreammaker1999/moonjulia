@@ -1188,6 +1188,9 @@ fn compile_single_method(
 
   let child_ctx = LoweringContext::new(module_name=ctx.module_name)
   child_ctx.source_text = ctx.source_text
+  child_ctx.source_first_line = ctx.source_first_line
+  child_ctx.source_filename = ctx.source_filename
+  child_ctx.flisp_compat = ctx.flisp_compat
   child_ctx.function_name = name
   child_ctx.in_function_method = true
   child_ctx.keyword_body_ref_name = keyword_body_ref_name
@@ -1537,6 +1540,20 @@ fn compile_single_method(
   predeclare_locals(body, child_ctx)
   predeclare_anonymous_closure_slots(body, child_ctx)
   collect_closure_assigned_names(body, child_ctx.locally_assigned_names)
+  for name in child_ctx.locally_assigned_names {
+    if child_ctx.implicit_assignment_names.contains(name) {
+      continue
+    }
+    let is_argument = match child_ctx.lookup_slot(name) {
+      Some(id) =>
+        child_ctx.slot_argument.get(id).unwrap_or(false) ||
+        child_ctx.explicit_local_ids.get(id).unwrap_or(false)
+      None => false
+    }
+    if !is_argument {
+      child_ctx.implicit_assignment_names.push(name)
+    }
+  }
   collect_nested_closure_capture_names(body, child_ctx.nested_captured_names)
   let dominating_assigned = assigned_before_branch(body)
   if value_contains_goto(body) {

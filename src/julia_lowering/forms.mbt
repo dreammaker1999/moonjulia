@@ -955,6 +955,20 @@ fn compile_type_expression(
         core_call("apply_type", [SyntaxTree::leaf("core", value="Type"), global]),
       )
     }
+    @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
+        macro_args, "@MIME_str",
+      ) => {
+      let mime = emit_tmp(
+        ctx,
+        ir,
+        SyntaxTree::leaf("globalref", value="Base.Multimedia.MIME"),
+      )
+      let mime_type = match macro_payload(macro_args).get(0) {
+        Some(@expr.Value::Str(text)) => symbol_node(text)
+        _ => SyntaxTree::leaf("core", value="Any")
+      }
+      emit_tmp(ctx, ir, core_call("apply_type", [mime, mime_type]))
+    }
     @expr.Value::Expr(head="where", args~) if args.length() >= 2 =>
       compile_where_expression(args, ctx, ir)
     @expr.Value::Expr(head="curly", args~) if args.length() >= 1 => {

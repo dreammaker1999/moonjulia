@@ -341,6 +341,7 @@ fn compile_arrow_function(
   ir : LinearIR,
   needs_value : Bool,
   in_tail_pos : Bool,
+  source_location_override~ : Int32? = None,
 ) -> SyntaxTree? {
   let sig = match param {
     @expr.Value::Expr(head="block" | "tuple", ..) =>
@@ -367,6 +368,7 @@ fn compile_arrow_function(
     needs_value,
     in_tail_pos,
     capture_names~,
+    source_location_override~,
   )
 }
 
@@ -525,6 +527,7 @@ fn compile_closure_instance(
   defer_slot_assignment~ : Bool = false,
   defer_method_ir~ : LinearIR? = None,
   method_extra_meta~ : Array[SyntaxTree] = [],
+  source_location_override~ : Int32? = None,
 ) -> SyntaxTree? {
   let captured_sparams = closure_captured_sparams(body, ctx)
   capture_names.sort_by(fn(a, b) { a.compare(b) })
@@ -760,6 +763,7 @@ fn compile_closure_instance(
         Some(keyword_outer_type_name)
       },
       extra_meta=method_extra_meta,
+      source_location=source_location_override,
     )
     if defer_method_ir is None {
       definition_ir.statements.push(SyntaxTree::leaf("latestworld"))
@@ -885,8 +889,17 @@ fn compile_do_block(
       _ => None
     }
   }
+  let body_line = source_line(body)
+  let closure_source_line = if body_line > 1 { body_line - 1 } else { 1 }
   let closure = compile_arrow_function(
-    param, body, call_expr, ctx, ir, false, false,
+    param,
+    body,
+    call_expr,
+    ctx,
+    ir,
+    false,
+    false,
+    source_location_override=Some(closure_source_line),
   )
   match call_expr {
     @expr.Value::Expr(head="call", args~) => {

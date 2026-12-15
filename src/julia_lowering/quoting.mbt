@@ -111,8 +111,14 @@ fn compile_quote_node(
   ir : LinearIR,
 ) -> SyntaxTree {
   match value {
-    @expr.Value::Line(line~, ..) =>
-      SyntaxTree::leaf("value", value=":(#= :" + line.to_string() + " =#)")
+    @expr.Value::Line(line~, ..) => {
+      let location = if ctx.source_filename.is_empty() {
+        ":" + line.to_string()
+      } else {
+        ctx.source_filename + ":" + line.to_string()
+      }
+      SyntaxTree::leaf("value", value=":(#= " + location + " =#)")
+    }
     @expr.Value::Sym(name) => symbol_node(name)
     @expr.Value::Quote(inner) =>
       if dot_rhs {
@@ -149,6 +155,11 @@ fn compile_quote_node(
     @expr.Value::Expr(head="$", args=[inner]) => {
       let quoted = compile_quote_node(inner, depth - 1, false, ctx, ir)
       emit_quote_expr("$", [quoted], ctx, ir)
+    }
+    @expr.Value::Expr(head~, args=children) if depth == 1 &&
+      !quote_contains_interpolation(value) => {
+      let inert = SyntaxTree::node("inert", [quote_inert_template(value)])
+      emit_tmp(ctx, ir, SyntaxTree::node("copyast", [inert]))
     }
     @expr.Value::Expr(head~, args=children) => {
       let child_depth = if head == "quote" { depth + 1 } else { depth }

@@ -298,6 +298,7 @@ fn lower_ref_components(
           @expr.Value::Sym(name) if ctx.lookup_slot(name) is Some(id) =>
             ctx.slot_assignment_count.get(id).unwrap_or(0) <= 1
           @expr.Value::Sym(_) | @expr.Value::Global(..) => true
+          _ if expression_is_simple_arg(value) => true
           _ => false
         }
         if is_valid_body_argument(ctx, node) && (all_simple || const_read) {
