@@ -1964,8 +1964,9 @@ fn compile_single_method(
           sig_args.push(SyntaxTree::leaf("core", value="Any"))
         _ => {
           let ty_node = compile_type_expression(ty, ctx, ir)
-          let arg = if ty_node.head == "ssavalue" ||
-            is_valid_body_argument(ctx, ty_node) {
+          let arg = if ty_node.head != "slot" &&
+            (ty_node.head == "ssavalue" ||
+              is_valid_body_argument(ctx, ty_node)) {
             ty_node
           } else {
             emit_tmp(ctx, ir, ty_node)

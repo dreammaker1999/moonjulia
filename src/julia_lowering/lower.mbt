@@ -422,6 +422,26 @@ fn emit_tmp(
 }
 
 ///|
+fn take_last_ssa_rvalue(ir : LinearIR, value : SyntaxTree) -> SyntaxTree? {
+  let id = value.value.unwrap_or("")
+  let index = ir.statements.length() - 1
+  if index < 0 {
+    return None
+  }
+  let stmt = ir.statements[index]
+  if stmt.head != "ssa_def" || stmt.value.unwrap_or("") != id {
+    return None
+  }
+  let children = stmt.children()
+  if children.length() == 0 {
+    return None
+  }
+  let rhs = children[0]
+  ir.statements.remove(index) |> ignore
+  Some(rhs)
+}
+
+///|
 fn emit_return_value(
   ctx : LoweringContext,
   ir : LinearIR,
@@ -3362,6 +3382,13 @@ fn compile_local_assignment_untyped(
       compiled_rhs
     } else if direct_atom && !ssa_binding {
       emit_tmp(ctx, ir, compiled_rhs)
+    } else if !ctx.in_function_method && ctx.let_binding_ids.contains(id) &&
+      compiled_rhs.head == "ssavalue" {
+      match take_last_ssa_rvalue(ir, compiled_rhs) {
+        Some(rhs) if rhs.head == "call" || rhs.head == "new" ||
+          rhs.head == "isdefined" || rhs.head == "foreigncall" => rhs
+        _ => emit_tmp(ctx, ir, compiled_rhs)
+      }
     } else if is_valid_local_rvalue(compiled_rhs) &&
       !ctx.default_assignment_names.contains(name) {
       // JuliaLowering `is_valid_ir_rvalue`：普通 slot 可直接持有
