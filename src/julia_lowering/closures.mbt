@@ -1363,6 +1363,16 @@ fn predeclare_anonymous_closure_slots(
     }
     @expr.Value::Expr(head="quote" | "Quote", ..) => ()
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
+        macro_args, "@eval",
+      ) => {
+      if ctx.lookup_slot("eval_result") is None {
+        ignore(ctx.declare_slot("eval_result", always_defined=true, fresh=true))
+      }
+      for child in macro_args {
+        predeclare_anonymous_closure_slots(child, ctx)
+      }
+    }
+    @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
         macro_args, "@opaque",
       ) => ()
     @expr.Value::Expr(args~) =>
@@ -1381,7 +1391,8 @@ fn predeclare_anonymous_closure_slots(
 /// 必须在方法体编译前进入 slot 表，才能排在后续捕获局部之前。
 fn declare_anonymous_closure_slot(name : String, ctx : LoweringContext) -> Unit {
   if ctx.lookup_slot(name) is None {
-    ignore(ctx.declare_slot(name, always_defined=true, fresh=true))
+    let id = ctx.declare_slot(name, always_defined=true, fresh=true)
+    ctx.mark_slot_structural(id)
   }
 }
 

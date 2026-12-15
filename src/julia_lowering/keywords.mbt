@@ -6,9 +6,6 @@
 /// 3. 每个可选位置参数生成一个 `Core.kwcall` 方法处理关键字默认值。
 
 ///|
-let keyword_body_counter : Ref[Int32] = Ref(0)
-
-///|
 fn keyword_parameters(sig : @expr.Value) -> Array[@expr.Value] {
   let call_sig = match function_call_signature(sig) {
     Some(call) => Some(call)
@@ -330,9 +327,6 @@ fn compile_keyword_function(
   closure_mode~ : Bool = false,
 ) -> SyntaxTree? {
   let name = function_name(sig).unwrap_or("#function")
-  let unique_id = keyword_body_counter.val + 1
-  keyword_body_counter.val = unique_id
-  let body_name = make_keyword_body_name(name, unique_id)
   if closure_mode {
     return compile_keyword_closure_family(
       sig,
@@ -347,6 +341,8 @@ fn compile_keyword_function(
       captured_boxes~,
     )
   }
+  let unique_id = module_unique_counter()
+  let body_name = make_keyword_body_name(name, unique_id)
   // JuliaLowering 先声明两个全局名，再生成所有方法。
   ignore(
     emit_tmp(

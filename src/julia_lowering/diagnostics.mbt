@@ -4002,8 +4002,8 @@ fn unknown_macro_diagnostic(
     target_kind = "macro_not_found_dollar"
     cause = "syntax: `$` expression outside string or quote"
   } else if qualified && root == "A" && !scope.known_module_roots.contains("A") {
-    cause = "UndefVarError: `A` not defined in `Main.TestMod`\nSuggestion: check for spelling errors or missing imports."
-  } else if !qualified && oracle_unknown_macro_name(final_name) {
+                                                                                          cause = "UndefVarError: `A` not defined in `Main.TestMod`\nSuggestion: check for spelling errors or missing imports."
+  } else if !qualified && !base_or_core_macro_name(final_name) {
     cause = "UndefVarError: `" +
       final_name +
       "` not defined in `Main.TestMod`\nSuggestion: check for spelling errors or missing imports."
@@ -4028,26 +4028,141 @@ fn macro_call_line(args : Array[@expr.Value]) -> Int32 {
 }
 
 ///|
-/// Names exercised by the parser/lowering oracle which are known not to have
-/// a definition in the isolated `TestMod` used for each source snippet.
-fn oracle_unknown_macro_name(name : String) -> Bool {
+/// Base/Core 全量导出及内部宏（由 Julia `names(all=true, imported=true)`
+/// 生成）。这些宏可能已在静态展开阶段处理，也可能作为原始形式留到校验；
+/// 不能仅因 MoonBit 尚未展开它们就误报为未定义。其他未解析宏统一走
+/// `eval_macro_name` 的 Macro not found 诊断。
+fn base_or_core_macro_name(name : String) -> Bool {
   match name {
-    "@m_not_exist"
-    | "@foo"
-    | "@x"
-    | "@f"
-    | "@S"
-    | "@m"
-    | "@end"
-    | "@+"
-    | "@!"
-    | "@.."
-    | "@$"
-    | "@#"
-    | "@x_str"
-    | "@x_cmd"
-    | "@in_str"
-    | "@outer_str" => true
+    "@Kwargs"
+    | "@MIME_str"
+    | "@NamedTuple"
+    | "@__DIR__"
+    | "@__FILE__"
+    | "@__FUNCTION__"
+    | "@__LINE__"
+    | "@__MODULE__"
+    | "@__doc__"
+    | "@__dot__"
+    | "@__tryfinally"
+    | "@_boundscheck"
+    | "@_effect_free_terminates_locally_meta"
+    | "@_foldable_meta"
+    | "@_gc_preserve_begin"
+    | "@_gc_preserve_end"
+    | "@_inline_meta"
+    | "@_lock_ios"
+    | "@_noinline_meta"
+    | "@_nospecializeinfer_meta"
+    | "@_notaskstate_meta"
+    | "@_nothrow_meta"
+    | "@_nothrow_noub_meta"
+    | "@_noub_if_noinbounds_meta"
+    | "@_noub_meta"
+    | "@_propagate_inbounds_meta"
+    | "@_safeindex"
+    | "@_terminates_globally_meta"
+    | "@_terminates_globally_notaskstate_meta"
+    | "@_terminates_globally_noub_meta"
+    | "@_terminates_locally_meta"
+    | "@_total_meta"
+    | "@acquire"
+    | "@allocated"
+    | "@allocations"
+    | "@as_foreground_task"
+    | "@assert"
+    | "@assume_effects"
+    | "@async"
+    | "@async_unwrap"
+    | "@atomic"
+    | "@atomiconce"
+    | "@atomicreplace"
+    | "@atomicswap"
+    | "@b_str"
+    | "@big_str"
+    | "@boundscheck"
+    | "@cancel_check"
+    | "@ccall"
+    | "@ccall_effects"
+    | "@ccallable"
+    | "@cfunction"
+    | "@cmd"
+    | "@coalesce"
+    | "@constprop"
+    | "@cpu_supports"
+    | "@debug"
+    | "@default_eltype"
+    | "@deprecate"
+    | "@deprecate_binding"
+    | "@deprecate_moved"
+    | "@deprecate_stdlib"
+    | "@doc"
+    | "@elapsed"
+    | "@enum"
+    | "@error"
+    | "@eval"
+    | "@evalpoly"
+    | "@fastmath"
+    | "@generated"
+    | "@gensym"
+    | "@get!"
+    | "@goto"
+    | "@handle_as"
+    | "@html_str"
+    | "@inbounds"
+    | "@info"
+    | "@inline"
+    | "@int128_str"
+    | "@invoke"
+    | "@invokelatest"
+    | "@irrational"
+    | "@isdefined"
+    | "@islocal"
+    | "@isglobal"
+    | "@locals"
+    | "@kwdef"
+    | "@label"
+    | "@latestworld"
+    | "@lazy_str"
+    | "@lock"
+    | "@lock_conflicts"
+    | "@lock_nofail"
+    | "@macroexpand"
+    | "@macroexpand1"
+    | "@main"
+    | "@mknode"
+    | "@noinline"
+    | "@nospecialize"
+    | "@nospecializeinfer"
+    | "@polly"
+    | "@propagate_inbounds"
+    | "@pure"
+    | "@r_str"
+    | "@raw_str"
+    | "@s_str"
+    | "@show"
+    | "@showtime"
+    | "@simd"
+    | "@something"
+    | "@specialize"
+    | "@static"
+    | "@sync"
+    | "@sync_add"
+    | "@task"
+    | "@text_str"
+    | "@threadcall"
+    | "@time"
+    | "@time_imports"
+    | "@timed"
+    | "@timev"
+    | "@trace_compile"
+    | "@trace_dispatch"
+    | "@uint128_str"
+    | "@v_str"
+    | "@view"
+    | "@views"
+    | "@warn"
+    | "@world" => true
     _ => false
   }
 }
@@ -5761,12 +5876,19 @@ pub fn render_lowering_diagnostic(
     } else {
       "└" + dashes + "┘ ── Macro not found"
     }
-    let end_line = macro_excerpt_end_line(
+    let mut end_line = macro_excerpt_end_line(
       source_lines,
       mark_line,
       name_pos,
       diagnostic.macro_name,
     )
+    if end_line == mark_line {
+      end_line = if mark_line + 2 < lines.length() {
+        mark_line + 2
+      } else {
+        lines.length()
+      }
+    }
     let first_line = if end_line > mark_line &&
       mark_line > 1 &&
       (
@@ -5774,8 +5896,10 @@ pub fn render_lowering_diagnostic(
         diagnostic.macro_name.ends_with("_cmd")
       ) {
       mark_line - 1
+    } else if mark_line > 2 {
+      mark_line - 2
     } else {
-      mark_line
+      1
     }
     let excerpt : Array[String] = []
     let mut n = first_line

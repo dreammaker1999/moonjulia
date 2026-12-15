@@ -4697,6 +4697,12 @@ fn compile_at_eval(
       node
     }
   }
+  let eval_result_id = match ctx.lookup_slot("eval_result") {
+    Some(id) => id
+    None => ctx.declare_slot("eval_result", always_defined=true, fresh=true)
+  }
+  let eval_result = ctx.slot_ref("eval_result", eval_result_id)
+  ctx.mark_slot_structural(eval_result_id)
   let unquoted : Array[@expr.Value] = []
   eval_unquote_values(quoted, unquoted)
   let interpolation_svecs : Array[SyntaxTree] = []
@@ -4766,16 +4772,14 @@ fn compile_at_eval(
     module_node,
     filled,
   ])
-  let id = ctx.declare_slot("eval_result", always_defined=true, fresh=true)
-  let result = ctx.slot_ref("eval_result", id)
-  ir.statements.push(SyntaxTree::node("=", [result, hook]))
-  ctx.mark_slot_defined(id)
+  ir.statements.push(SyntaxTree::node("=", [eval_result, hook]))
+  ctx.mark_slot_defined(eval_result_id)
   ir.statements.push(SyntaxTree::leaf("latestworld"))
   if in_tail_pos {
-    emit_return_value(ctx, ir, result)
+    emit_return_value(ctx, ir, eval_result)
     None
   } else if needs_value {
-    Some(result)
+    Some(eval_result)
   } else {
     None
   }
