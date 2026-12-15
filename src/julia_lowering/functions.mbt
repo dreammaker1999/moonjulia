@@ -1019,6 +1019,33 @@ fn expand_implicit_curly_typevars(
 }
 
 ///|
+fn is_argmap_init_statement(
+  ctx : LoweringContext,
+  statement : SyntaxTree,
+) -> Bool {
+  if statement.head != "=" {
+    return false
+  }
+  let children = statement.children()
+  let lhs = match children.get(0) {
+    Some(node) => node
+    None => return false
+  }
+  let rhs = match children.get(1) {
+    Some(node) => node
+    None => return false
+  }
+  let lhs_id = slot_id_of(lhs)
+  let rhs_id = slot_id_of(rhs)
+  lhs_id > 0 &&
+  rhs_id > 0 &&
+  ctx.slot_is_remapped_argument.get(lhs_id).unwrap_or(false) &&
+  ctx.slot_type(lhs_id).is_none() &&
+  ctx.slot_argument.get(rhs_id).unwrap_or(false) &&
+  !ctx.slot_is_remapped_argument.get(rhs_id).unwrap_or(false)
+}
+
+///|
 /// 编译一个已经完成可选参数展开的方法。`suppress_declaration`
 /// 用于多方法定义，避免每个包装方法重复 define_method 声明。
 fn compile_single_method(
@@ -1193,6 +1220,7 @@ fn compile_single_method(
   child_ctx.flisp_compat = ctx.flisp_compat
   child_ctx.function_name = name
   child_ctx.in_function_method = true
+  child_ctx.is_keyword_method_body = is_keyword_body
   child_ctx.keyword_body_ref_name = keyword_body_ref_name
   child_ctx.closure_self_name = if is_keyword_body {
     keyword_body_name.unwrap_or("#self#")
@@ -1677,7 +1705,20 @@ fn compile_single_method(
     )
   }
   for meta in extra_meta {
-    child_ir.statements.insert(0, meta)
+    let mut insert_at = 0
+    if child_ctx.in_function_method &&
+      meta.head == "meta" &&
+      meta.value.is_none() &&
+      meta.children().get(0) is Some(symbol) &&
+      symbol.value.unwrap_or("") == "nkw" {
+      // compile_lambda 先 pushfirst! argmap 初始化，再由 desugaring
+      // 插入 :nkw；因此 :nkw 位于这些参数复制之后、newvar 之前。
+      while insert_at < child_ir.statements.length() &&
+            is_argmap_init_statement(child_ctx, child_ir.statements[insert_at]) {
+        insert_at += 1
+      }
+    }
+    child_ir.statements.insert(insert_at, meta)
   }
   if !nospecialize_slots.is_empty() {
     // 若除 #self# 外所有参数都 nospecialize，JuliaLowering 省略 meta。

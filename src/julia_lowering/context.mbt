@@ -101,6 +101,7 @@ pub struct LoweringContext {
   mut outer_ctx : LoweringContext?
   mut function_name : String
   mut in_function_method : Bool
+  mut is_keyword_method_body : Bool
   mut keyword_body_ref_name : String?
   mut closure_self_name : String
   locally_assigned_names : Array[String]
@@ -109,6 +110,13 @@ pub struct LoweringContext {
   implicit_assignment_names : Array[String]
   explicit_local_ids : Map[Int32, Bool]
   slot_force_implicit : Map[Int32, Bool]
+  // neutral scope 分组仅影响 slot 显示顺序；-1 表示循环结果等尾部临时槽。
+  mut next_loop_group : Int32
+  active_loop_groups : Array[Int32]
+  loop_group_newvar_offsets : Map[Int32, Int32]
+  slot_group : Map[Int32, Int32]
+  slot_structural : Map[Int32, Bool]
+  slot_tail_temp : Map[Int32, Bool]
   default_assignment_names : Array[String]
   closure_boxed_ids : Map[Int32, Bool]
   closure_undef_ids : Map[String, Int32]
@@ -202,6 +210,7 @@ pub fn LoweringContext::new(
     outer_ctx: None,
     function_name: "",
     in_function_method: false,
+    is_keyword_method_body: false,
     keyword_body_ref_name: None,
     closure_self_name: "#self#",
     locally_assigned_names: [],
@@ -209,6 +218,12 @@ pub fn LoweringContext::new(
     implicit_assignment_names: [],
     explicit_local_ids: Map([]),
     slot_force_implicit: Map([]),
+    next_loop_group: 0,
+    active_loop_groups: [],
+    loop_group_newvar_offsets: Map([]),
+    slot_group: Map([]),
+    slot_structural: Map([]),
+    slot_tail_temp: Map([]),
     default_assignment_names: [],
     closure_boxed_ids: Map([]),
     closure_undef_ids: Map([]),
@@ -308,6 +323,7 @@ fn LoweringContext::declare_slot(
   }
   self.slot_binding_ids.set(id, binding_id)
   self.binding_slot_ids.set(binding_id, id)
+  self.slot_group.set(id, self.active_loop_groups.last().unwrap_or(0))
   if !fresh {
     match self.pending_source_assignments.get(name) {
       Some(count) => {
@@ -338,6 +354,59 @@ fn LoweringContext::force_implicit_slot_sort(
   id : Int32,
 ) -> Unit {
   self.slot_force_implicit.set(id, true)
+}
+
+///|
+fn LoweringContext::enter_loop_group(
+  self : LoweringContext,
+  ir : LinearIR,
+) -> Unit {
+  self.next_loop_group += 1
+  let group = self.next_loop_group
+  self.active_loop_groups.push(group)
+  self.loop_group_newvar_offsets.set(group, ir.statements.length())
+}
+
+///|
+/// `local next` 的 newvar 属于包含该循环的 scope_block，而不是循环体
+/// scope。内层循环创建 state 时，把声明插到外层 body scope 的入口。
+fn LoweringContext::emit_loop_state_newvar(
+  self : LoweringContext,
+  ir : LinearIR,
+  slot : SyntaxTree,
+) -> Unit {
+  let statement = SyntaxTree::node("newvar", [slot])
+  let target_group = self.active_loop_groups.last().unwrap_or(0)
+  if target_group == 0 {
+    ir.statements.push(statement)
+  } else {
+    let position = self.loop_group_newvar_offsets
+      .get(target_group)
+      .unwrap_or(ir.statements.length())
+    ir.statements.insert(position, statement)
+    self.loop_group_newvar_offsets.set(target_group, position + 1)
+  }
+}
+
+///|
+fn LoweringContext::leave_loop_group(self : LoweringContext) -> Unit {
+  ignore(self.active_loop_groups.pop())
+}
+
+///|
+fn LoweringContext::mark_slot_tail_temp(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_tail_temp.set(id, true)
+}
+
+///|
+fn LoweringContext::mark_slot_structural(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_structural.set(id, true)
 }
 
 ///|
@@ -658,12 +727,158 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
     }
   }
   let mut implicit_index = 0
-  for id in local_ids {
-    if implicit_ids.contains(id) && implicit_index < implicit_ids.length() {
-      ordered_ids.push(implicit_ids[implicit_index])
-      implicit_index += 1
-    } else {
+  let has_argmap_slots = self.slot_is_remapped_argument.values().contains(true)
+  let use_binding_order = has_argmap_slots &&
+    self.next_loop_group == 0 &&
+    self.is_keyword_method_body
+  if use_binding_order {
+    // compile_lambda 按 locals_capt 的 BindingId 排序，而非按名字或
+    // LinearIR 临时变量的创建顺序。预声明的 source binding 保留较小 ID；
+    // argmap/new_local_binding 在编译期获得较大 ID。
+    let binding_ordered : Array[Int32] = []
+    let compiler_ordered : Array[Int32] = []
+    for id in local_ids {
+      if !ordered_ids.contains(id) && !self.let_binding_ids.contains(id) {
+        if self.slot_internal.get(id).unwrap_or(false) &&
+          !self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+          compiler_ordered.push(id)
+        } else if self.slot_is_remapped_argument.get(id).unwrap_or(false) &&
+          self.slot_remap_origin.get(id).unwrap_or(0) != 0 &&
+          self.slot_type(id).is_some() {
+          compiler_ordered.push(id)
+        } else {
+          binding_ordered.push(id)
+        }
+      }
+    }
+    for i in 0..<self.slots.length() {
+      let id = i + 1
+      if self.slot_is_remapped_argument.get(id).unwrap_or(false) &&
+        self.slot_type(id).is_none() &&
+        !ordered_ids.contains(id) &&
+        !binding_ordered.contains(id) &&
+        !compiler_ordered.contains(id) {
+        binding_ordered.push(id)
+      }
+    }
+    binding_ordered.sort_by(fn(left, right) {
+      let left_bid = self.binding_id_for_slot(left)
+      let right_bid = self.binding_id_for_slot(right)
+      if left_bid < right_bid {
+        -1
+      } else if left_bid > right_bid {
+        1
+      } else if left < right {
+        -1
+      } else if left > right {
+        1
+      } else {
+        0
+      }
+    })
+    for id in binding_ordered {
+      if !self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+        ordered_ids.push(id)
+      }
+    }
+    for id in binding_ordered {
+      if self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+        ordered_ids.push(id)
+      }
+    }
+    compiler_ordered.sort_by(fn(left, right) {
+      let left_bid = self.binding_id_for_slot(left)
+      let right_bid = self.binding_id_for_slot(right)
+      if left_bid < right_bid {
+        -1
+      } else if left_bid > right_bid {
+        1
+      } else if left < right {
+        -1
+      } else if left > right {
+        1
+      } else {
+        0
+      }
+    })
+    for id in compiler_ordered {
       ordered_ids.push(id)
+    }
+  } else if self.next_loop_group > 0 {
+    // 函数外层包含 c/world 等普通局部以及外层迭代器状态；循环 body 的
+    // neutral scope 按创建顺序排在其后。结果/分支临时槽留到 argmap 之后。
+    for id in local_ids {
+      if self.slot_group.get(id).unwrap_or(0) != 0 ||
+        self.slot_tail_temp.contains(id) {
+        continue
+      }
+      if implicit_ids.contains(id) && implicit_index < implicit_ids.length() {
+        let mut next_implicit = implicit_ids[implicit_index]
+        let mut skipped = 0
+        while (
+                self.slot_group.get(next_implicit).unwrap_or(0) != 0 ||
+                self.slot_tail_temp.contains(next_implicit)
+              ) &&
+              implicit_index + 1 < implicit_ids.length() &&
+              skipped < implicit_ids.length() {
+          implicit_index += 1
+          skipped += 1
+          next_implicit = implicit_ids[implicit_index]
+        }
+        if self.slot_group.get(next_implicit).unwrap_or(0) == 0 &&
+          !self.slot_tail_temp.contains(next_implicit) {
+          ordered_ids.push(next_implicit)
+          implicit_index += 1
+        } else {
+          ordered_ids.push(id)
+        }
+      } else {
+        ordered_ids.push(id)
+      }
+    }
+    for group in 1..<=self.next_loop_group {
+      let structural : Array[Int32] = []
+      let assigned : Array[Int32] = []
+      for id in local_ids {
+        if self.slot_group.get(id).unwrap_or(0) == group &&
+          !self.slot_tail_temp.contains(id) {
+          if self.slot_structural.contains(id) {
+            structural.push(id)
+          } else {
+            assigned.push(id)
+          }
+        }
+      }
+      for id in structural {
+        ordered_ids.push(id)
+      }
+      assigned.sort_by(fn(left, right) {
+        let left_name = self.slots[left - 1]
+        let right_name = self.slots[right - 1]
+        if string_lex_less(left_name, right_name) {
+          -1
+        } else if string_lex_less(right_name, left_name) {
+          1
+        } else if left < right {
+          -1
+        } else if left > right {
+          1
+        } else {
+          0
+        }
+      })
+      for id in assigned {
+        ordered_ids.push(id)
+      }
+    }
+  } else {
+    for id in local_ids {
+      if implicit_ids.contains(id) && implicit_index < implicit_ids.length() {
+        ordered_ids.push(implicit_ids[implicit_index])
+        implicit_index += 1
+      } else {
+        ordered_ids.push(id)
+      }
     }
   }
   // 类型转换临时槽在 JuliaLowering 中晚于普通局部绑定编号。
@@ -676,9 +891,29 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
       ordered_ids.push(id)
     }
   }
+  if has_argmap_slots {
+    for i in 0..<self.slots.length() {
+      let id = i + 1
+      if self.slot_is_remapped_argument.get(id).unwrap_or(false) &&
+        !ordered_ids.contains(id) {
+        ordered_ids.push(id)
+      }
+    }
+    for i in 0..<self.slots.length() {
+      let id = i + 1
+      if self.slot_tail_temp.contains(id) && !ordered_ids.contains(id) {
+        ordered_ids.push(id)
+      }
+    }
+  }
   for i in 0..<self.slots.length() {
     let id = i + 1
-    if self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+    if !has_argmap_slots &&
+      self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+      ordered_ids.push(id)
+    } else if !has_argmap_slots &&
+      self.slot_tail_temp.contains(id) &&
+      !ordered_ids.contains(id) {
       ordered_ids.push(id)
     } else if self.ctor_typevar_local_ids.contains(id) {
       for temp in self.ctor_new_temps {

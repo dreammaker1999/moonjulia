@@ -162,6 +162,7 @@ pub struct LoweringContext {
   mut outer_ctx : LoweringContext?
   mut function_name : String
   mut in_function_method : Bool
+  mut is_keyword_method_body : Bool
   mut keyword_body_ref_name : String?
   mut closure_self_name : String
   locally_assigned_names : Array[String]
@@ -169,6 +170,12 @@ pub struct LoweringContext {
   implicit_assignment_names : Array[String]
   explicit_local_ids : Map[Int32, Bool]
   slot_force_implicit : Map[Int32, Bool]
+  mut next_loop_group : Int32
+  active_loop_groups : Array[Int32]
+  loop_group_newvar_offsets : Map[Int32, Int32]
+  slot_group : Map[Int32, Int32]
+  slot_structural : Map[Int32, Bool]
+  slot_tail_temp : Map[Int32, Bool]
   default_assignment_names : Array[String]
   closure_boxed_ids : Map[Int32, Bool]
   closure_undef_ids : Map[String, Int32]

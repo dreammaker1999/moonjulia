@@ -83,10 +83,12 @@ fn compile_while(
   compile_condition_branches(cond, cond_exit_label, ctx, ir)
   ctx.break_labels.push(break_label)
   ctx.continue_labels.push(continue_label)
+  ctx.enter_loop_group(ir)
   let stmts = without_line_values(body)
   for stmt in stmts {
     ignore(compile_value(stmt, ctx, ir, false, false))
   }
+  ctx.leave_loop_group()
   ignore(ctx.continue_labels.pop())
   ignore(ctx.break_labels.pop())
   ir.statements.push(
@@ -338,6 +340,7 @@ fn compile_for_one(
   let iter_state = ctx.new_named_internal_slot("")
   let iter_id = slot_id_of(iter_state)
   ctx.force_implicit_slot_sort(iter_id)
+  ctx.emit_loop_state_newvar(ir, iter_state)
   let initial = top_call("iterate", [iterable_node])
   ir.statements.push(SyntaxTree::node("=", [iter_state, initial]))
   ctx.mark_slot_defined(iter_id)
@@ -349,6 +352,7 @@ fn compile_for_one(
   ir.statements.push(
     SyntaxTree::labeled_node("label", top_label.to_string(), []),
   )
+  ctx.mark_slot_read(iter_id)
   let state_read = emit_tmp(ctx, ir, iter_state)
   let nothing_check = core_call("===", [state_read, SyntaxTree::leaf("nothing")])
   let nothing_ssa = emit_tmp(ctx, ir, nothing_check)
@@ -390,6 +394,7 @@ fn compile_for_one(
       }
     }
   }
+  ctx.enter_loop_group(ir)
   let tuple_read = emit_tmp(ctx, ir, iter_state)
   let value_field = SyntaxTree::node("call", [
     SyntaxTree::leaf("core", value="getfield"),
@@ -399,6 +404,7 @@ fn compile_for_one(
   match canonical_binding_name(lhs) {
     Some(name) => {
       let id = ctx.declare_slot(name, always_defined=true)
+      ctx.mark_slot_structural(id)
       ir.statements.push(
         SyntaxTree::node("=", [ctx.slot_ref(name, id), value_field]),
       )
@@ -430,11 +436,14 @@ fn compile_for_one(
       ignore(compile_value(stmt, ctx, ir, false, false))
     }
   }
+  ctx.leave_loop_group()
   ignore(ctx.continue_labels.pop())
   ignore(ctx.break_labels.pop())
   if emit_result {
     loop_result = Some(ctx.new_named_internal_slot(""))
     loop_value = Some(ctx.new_named_internal_slot(""))
+    ctx.mark_slot_tail_temp(slot_id_of(loop_result.unwrap()))
+    ctx.mark_slot_tail_temp(slot_id_of(loop_value.unwrap()))
   }
 
   let next = top_call("iterate", [iterable_node, next_state])

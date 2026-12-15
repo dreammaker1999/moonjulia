@@ -2108,7 +2108,8 @@ fn compile_new_call(
       let value = compile_value(call_args[i], ctx, ir, true, false).unwrap_or(
         SyntaxTree::leaf("nothing"),
       )
-      let value_arg = if is_valid_body_argument(ctx, value) {
+      let value_arg = if is_valid_body_argument(ctx, value) ||
+        (actual_type.is_some() && value.head == "call") {
         value
       } else {
         emit_tmp(ctx, ir, value)
@@ -2526,7 +2527,9 @@ fn compile_if(
     return None
   }
   let result_slot = if needs_value {
-    Some(ctx.new_internal_slot())
+    let slot = ctx.new_internal_slot()
+    ctx.mark_slot_tail_temp(slot_id_of(slot))
+    Some(slot)
   } else {
     None
   }
@@ -4558,6 +4561,14 @@ fn toplevel_eval_hook(
   for statement in statements {
     children.push(source_ast_template(statement))
   }
+  toplevel_eval_hook_templates(children, ctx)
+}
+
+///|
+fn toplevel_eval_hook_templates(
+  children : Array[SyntaxTree],
+  ctx : LoweringContext,
+) -> SyntaxTree {
   let tree = SyntaxTree::node("toplevel", children)
   let inert = SyntaxTree::node("syntaxinert", [tree])
   let hook_name = if ctx.flisp_compat {
@@ -4596,8 +4607,11 @@ fn source_ast_template(value : @expr.Value) -> SyntaxTree {
     @expr.Value::Line(..) => SyntaxTree::leaf("nothing")
     @expr.Value::Expr(head="quote", args=[inner]) =>
       SyntaxTree::node("quote", [source_ast_template(inner)])
-    @expr.Value::Quote(inner) =>
-      SyntaxTree::node("inert", [source_ast_template(inner)])
+    @expr.Value::Expr(head=".", args=[base, @expr.Value::Quote(name)]) =>
+      SyntaxTree::node(".", [
+        source_ast_template(base),
+        SyntaxTree::node("inert", [source_ast_template(name)]),
+      ])
     @expr.Value::Expr(head~, args=children) => {
       let nodes : Array[SyntaxTree] = []
       for child in children {
@@ -4910,7 +4924,11 @@ fn compile_symbolic_block(
   }
   let end_label = ctx.fresh_label()
   let result = if needs_value || in_tail_pos {
-    Some(ctx.new_named_internal_slot(""))
+    let slot = ctx.new_named_internal_slot("")
+    if ctx.in_function_method {
+      ctx.mark_slot_tail_temp(slot_id_of(slot))
+    }
+    Some(slot)
   } else {
     None
   }
@@ -5137,6 +5155,29 @@ fn compile_doc_macro(
   }
   let doc_value = args[2]
   let definition = args[3]
+  match definition {
+    @expr.Value::Expr(head="module" | "baremodule", args=_) =>
+      match doc_value {
+        @expr.Value::Str(_) => {
+          let module_template = docmodule_ast_template(
+            definition, doc_value, ctx,
+          )
+          let result = emit_tmp(
+            ctx,
+            ir,
+            toplevel_eval_hook_templates([module_template], ctx),
+          )
+          ir.statements.push(SyntaxTree::leaf("latestworld"))
+          if in_tail_pos {
+            emit_return_value(ctx, ir, result)
+            return None
+          }
+          return Some(result)
+        }
+        _ => ()
+      }
+    _ => ()
+  }
   match definition {
     @expr.Value::Sym(name) =>
       return compile_doc_identifier(
@@ -5551,6 +5592,99 @@ fn compile_doc_string(
       metadata,
     ]),
   )
+}
+
+///|
+/// Base.@doc 对 module 的标准展开：保留 module，在其 body 末尾追加
+/// `Base.Docs.doc!`。这里构造的是 syntaxinert 中的源码模板，不提前求值。
+fn docmodule_ast_template(
+  definition : @expr.Value,
+  doc_value : @expr.Value,
+  ctx : LoweringContext,
+) -> SyntaxTree {
+  match definition {
+    @expr.Value::Expr(head=module_head, args=module_args) => {
+      let new_args : Array[SyntaxTree] = []
+      let mut module_name = ""
+      for i in 0..<(module_args.length() - 1) {
+        let arg = module_args[i]
+        match arg {
+          @expr.Value::Sym(name) if i == 1 => module_name = name
+          _ => ()
+        }
+        new_args.push(source_ast_template(arg))
+      }
+      match module_args.last() {
+        Some(@expr.Value::Expr(head="block", args=body)) => {
+          let body_nodes : Array[SyntaxTree] = []
+          for child in body {
+            match child {
+              @expr.Value::Line(..) => ()
+              _ => body_nodes.push(source_ast_template(child))
+            }
+          }
+          body_nodes.push(docmodule_call_template(module_name, doc_value, ctx))
+          new_args.push(SyntaxTree::node("block", body_nodes))
+        }
+        Some(arg) => new_args.push(source_ast_template(arg))
+        None => ()
+      }
+      SyntaxTree::node(module_head, new_args)
+    }
+    _ => source_ast_template(definition)
+  }
+}
+
+///|
+fn docmodule_call_template(
+  module_name : String,
+  doc_value : @expr.Value,
+  ctx : LoweringContext,
+) -> SyntaxTree {
+  let doc_text = match doc_value {
+    @expr.Value::Str(text) => text
+    _ => ""
+  }
+  let module_sym = SyntaxTree::leaf("value", value=module_name)
+  let module_quote = SyntaxTree::node("quote", [module_sym])
+  let module_binding = SyntaxTree::node("call", [
+    SyntaxTree::leaf("globalref", value="Base.Docs.Binding"),
+    SyntaxTree::node("macrocall", [
+      SyntaxTree::node(".", [
+        SyntaxTree::leaf("value", value="Base"),
+        SyntaxTree::node("inert", [
+          SyntaxTree::leaf("value", value="@__MODULE__"),
+        ]),
+      ]),
+    ]),
+    module_quote,
+  ])
+  let source_path = json_quote(ctx.source_filename)
+  let source_line = ctx.source_first_line.to_string()
+  let metadata = SyntaxTree::node("call", [
+    SyntaxTree::leaf("top", value="Dict{Symbol, Any}"),
+    SyntaxTree::leaf("value", value=":path => " + source_path),
+    SyntaxTree::leaf("value", value=":linenumber => " + source_line),
+    SyntaxTree::node("call", [
+      SyntaxTree::leaf("top", value="Pair"),
+      SyntaxTree::node("inert", [SyntaxTree::leaf("value", value="module")]),
+      module_sym,
+    ]),
+  ])
+  let docstr = SyntaxTree::node("call", [
+    SyntaxTree::leaf("globalref", value="Base.Docs.docstr"),
+    SyntaxTree::node("call", [
+      SyntaxTree::leaf("globalref", value="Core.svec"),
+      SyntaxTree::leaf("value", value=json_quote(doc_text)),
+    ]),
+    metadata,
+  ])
+  SyntaxTree::node("call", [
+    SyntaxTree::leaf("globalref", value="Base.Docs.doc!"),
+    module_sym,
+    module_binding,
+    docstr,
+  ])
 }
 
 ///|
