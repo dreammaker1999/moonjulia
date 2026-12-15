@@ -1,0 +1,236 @@
+{"rule":"parseatom","input":":(a)","version":[1,6],"expr":["quotenode",["sym","a"]]}
+{"rule":"parseatom","input":":(:a)","version":[1,6],"expr":["expr","quote",["quotenode",["sym","a"]]]}
+{"rule":"parseatom","input":":(1+2)","version":[1,6],"expr":["expr","quote",["expr","call",["sym","+"],["int",1,"Int64"],["int",2,"Int64"]]]}
+{"rule":"parseatom","input":":...","version":[1,6],"expr":["quotenode",["sym","..."]]}
+{"rule":"parseatom","input":":(...)","version":[1,6],"expr":["quotenode",["sym","..."]]}
+{"rule":"parseatom","input":":true","version":[1,6],"expr":["expr","quote",["bool",true]]}
+{"rule":"parsestmt","input":"begin a\nb\n\nc\nend","version":[1,6],"expr":["expr","block",["line",1,null],["sym","a"],["line",2,null],["sym","b"],["line",4,null],["sym","c"]]}
+{"rule":"parsestmt","input":"(a;b;c)","version":[1,6],"expr":["expr","block",["sym","a"],["line",1,null],["sym","b"],["line",1,null],["sym","c"]]}
+{"rule":"parsestmt","input":"begin end","version":[1,6],"expr":["expr","block",["line",1,null]]}
+{"rule":"parsestmt","input":"(;;)","version":[1,6],"expr":["expr","block"]}
+{"rule":"parseall","input":"a\n\nb","version":[1,6],"expr":["expr","toplevel",["line",1,null],["sym","a"],["line",3,null],["sym","b"]]}
+{"rule":"parsestmt","input":"a;b","version":[1,6],"expr":["expr","toplevel",["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"module A\n\nbody\nend","version":[1,6],"expr":["expr","module",["bool",true],["sym","A"],["expr","block",["line",1,null],["line",3,null],["sym","body"]]]}
+{"rule":"parseall","input":"a\n\nx","version":[1,6],"expr":["expr","toplevel",["line",1,null],["sym","a"],["line",3,null],["sym","x"]]}
+{"rule":"parseall","input":"a\n\nx;y","version":[1,6],"expr":["expr","toplevel",["line",1,null],["sym","a"],["line",3,null],["expr","toplevel",["sym","x"],["sym","y"]]]}
+{"rule":"parsestmt","input":"function f()\na\n\nb\nend","version":[1,6],"expr":["expr","function",["expr","call",["sym","f"]],["expr","block",["line",1,null],["line",2,null],["sym","a"],["line",4,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"f() = 1","version":[1,6],"expr":["expr","=",["expr","call",["sym","f"]],["expr","block",["line",1,null],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"macro f()\na\nend","version":[1,6],"expr":["expr","macro",["expr","call",["sym","f"]],["expr","block",["line",1,null],["line",2,null],["sym","a"]]]}
+{"rule":"parsestmt","input":"function f end","version":[1,6],"expr":["expr","function",["sym","f"]]}
+{"rule":"parsestmt","input":"macro f end","version":[1,6],"expr":["expr","macro",["sym","f"]]}
+{"rule":"parsestmt","input":"function (f() where T) end","version":[1,6],"expr":["expr","function",["expr","where",["expr","call",["sym","f"]],["sym","T"]],["expr","block",["line",1,null],["line",1,null]]]}
+{"rule":"parsestmt","input":"function (f()::S) end","version":[1,6],"expr":["expr","function",["expr","::",["expr","call",["sym","f"]],["sym","S"]],["expr","block",["line",1,null],["line",1,null]]]}
+{"rule":"parsestmt","input":"a -> b","version":[1,6],"expr":["expr","->",["sym","a"],["expr","block",["line",1,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"(a,) -> b","version":[1,6],"expr":["expr","->",["expr","tuple",["sym","a"]],["expr","block",["line",1,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"(a where T) -> b","version":[1,6],"expr":["expr","->",["expr","where",["sym","a"],["sym","T"]],["expr","block",["line",1,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"a -> begin\nb\nc\nend","version":[1,6],"expr":["expr","->",["sym","a"],["expr","block",["line",1,null],["line",2,null],["sym","b"],["line",3,null],["sym","c"]]]}
+{"rule":"parsestmt","input":"(a;b=1) -> c","version":[1,6],"expr":["expr","->",["expr","block",["sym","a"],["line",1,null],["expr","=",["sym","b"],["int",1,"Int64"]]],["expr","block",["line",1,null],["sym","c"]]]}
+{"rule":"parsestmt","input":"(a...;b...) -> c","version":[1,6],"expr":["expr","->",["expr","tuple",["expr","parameters",["expr","...",["sym","b"]]],["expr","...",["sym","a"]]],["expr","block",["line",1,null],["sym","c"]]]}
+{"rule":"parsestmt","input":"(;) -> c","version":[1,6],"expr":["expr","->",["expr","tuple",["expr","parameters"]],["expr","block",["line",1,null],["sym","c"]]]}
+{"rule":"parsestmt","input":"a::T -> b","version":[1,6],"expr":["expr","->",["expr","::",["sym","a"],["sym","T"]],["expr","block",["line",1,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"if a\nb\nelseif c\n d\nend","version":[1,6],"expr":["expr","if",["sym","a"],["expr","block",["line",2,null],["sym","b"]],["expr","elseif",["expr","block",["line",3,null],["sym","c"]],["expr","block",["line",4,null],["sym","d"]]]]}
+{"rule":"parsestmt","input":"let i=is, j=js\nbody\nend","version":[1,6],"expr":["expr","let",["expr","block",["expr","=",["sym","i"],["sym","is"]],["expr","=",["sym","j"],["sym","js"]]],["expr","block",["line",2,null],["sym","body"]]]}
+{"rule":"parsestmt","input":"for x=xs\n\nend","version":[1,6],"expr":["expr","for",["expr","=",["sym","x"],["sym","xs"]],["expr","block",["line",1,null],["line",3,null]]]}
+{"rule":"parsestmt","input":"for x=xs\ny\nend","version":[1,6],"expr":["expr","for",["expr","=",["sym","x"],["sym","xs"]],["expr","block",["line",2,null],["sym","y"],["line",3,null]]]}
+{"rule":"parsestmt","input":"while cond\n\nend","version":[1,6],"expr":["expr","while",["sym","cond"],["expr","block",["line",1,null],["line",3,null]]]}
+{"rule":"parsestmt","input":"while cond\ny\nend","version":[1,6],"expr":["expr","while",["sym","cond"],["expr","block",["line",2,null],["sym","y"],["line",3,null]]]}
+{"rule":"parsestmt","input":"f() = xs","version":[1,6],"expr":["expr","=",["expr","call",["sym","f"]],["expr","block",["line",1,null],["sym","xs"]]]}
+{"rule":"parsestmt","input":"f() =\n(a;b)","version":[1,6],"expr":["expr","=",["expr","call",["sym","f"]],["expr","block",["line",1,null],["sym","a"],["line",2,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"f() =\nbegin\na\nb\nend","version":[1,6],"expr":["expr","=",["expr","call",["sym","f"]],["expr","block",["line",1,null],["line",3,null],["sym","a"],["line",4,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"let f(x) =\ng(x)=1\nend","version":[1,6],"expr":["expr","let",["expr","=",["expr","call",["sym","f"],["sym","x"]],["expr","block",["line",1,null],["expr","=",["expr","call",["sym","g"],["sym","x"]],["expr","block",["line",2,null],["int",1,"Int64"]]]]],["expr","block",["line",3,null]]]}
+{"rule":"parsestmt","input":"x' = 1","version":[1,6],"expr":["expr","=",["expr","'",["sym","x"]],["int",1,"Int64"]]}
+{"rule":"parsestmt","input":"x' = A * x","version":[1,6],"expr":["expr","=",["expr","'",["sym","x"]],["expr","call",["sym","*"],["sym","A"],["sym","x"]]]}
+{"rule":"parsestmt","input":"f() .= xs","version":[1,6],"expr":["expr",".=",["expr","call",["sym","f"]],["sym","xs"]]}
+{"rule":"parsestmt","input":"for i=is body end","version":[1,6],"expr":["expr","for",["expr","=",["sym","i"],["sym","is"]],["expr","block",["line",1,null],["sym","body"],["line",1,null]]]}
+{"rule":"parsestmt","input":"for i=is, j=js\nbody\nend","version":[1,6],"expr":["expr","for",["expr","block",["expr","=",["sym","i"],["sym","is"]],["expr","=",["sym","j"],["sym","js"]]],["expr","block",["line",2,null],["sym","body"],["line",3,null]]]}
+{"rule":"parsestmt","input":"function (xs...)\nbody end","version":[1,6],"expr":["expr","function",["expr","...",["sym","xs"]],["expr","block",["line",1,null],["line",2,null],["sym","body"]]]}
+{"rule":"parsestmt","input":"\"str\"","version":[1,6],"expr":["string","str"]}
+{"rule":"parsestmt","input":"\"$(\"str\")\"","version":[1,6],"expr":["expr","string",["expr","string",["string","str"]]]}
+{"rule":"parsestmt","input":"```\n  a\n  b```","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@cmd"],["line",1,null],["string","a\nb"]]}
+{"rule":"parsestmt","input":"\"\"\"\n  a\n  $x\n  b\n  c\"\"\"","version":[1,6],"expr":["expr","string",["string","a\n"],["sym","x"],["string","\nb\nc"]]}
+{"rule":"parsestmt","input":"`x","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@cmd"],["line",1,null],["expr","string",["string","x"],["expr","error"]]]}
+{"rule":"parsestmt","input":"`","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@cmd"],["line",1,null],["expr","string",["expr","error"]]]}
+{"rule":"parsestmt","input":"'a'","version":[1,6],"expr":["char","a"]}
+{"rule":"parsestmt","input":"'α'","version":[1,6],"expr":["char","α"]}
+{"rule":"parsestmt","input":"'\\xce\\xb1'","version":[1,6],"expr":["char","α"]}
+{"rule":"parsestmt","input":"f(x) do y\n body end","version":[1,6],"expr":["expr","do",["expr","call",["sym","f"],["sym","x"]],["expr","->",["expr","tuple",["sym","y"]],["expr","block",["line",2,null],["sym","body"]]]]}
+{"rule":"parsestmt","input":"@f(x) do y body end","version":[1,6],"expr":["expr","do",["expr","macrocall",["sym","@f"],["line",1,null],["sym","x"]],["expr","->",["expr","tuple",["sym","y"]],["expr","block",["line",1,null],["sym","body"]]]]}
+{"rule":"parsestmt","input":"f(x; a=1) do y body end","version":[1,6],"expr":["expr","do",["expr","call",["sym","f"],["expr","parameters",["expr","kw",["sym","a"],["int",1,"Int64"]]],["sym","x"]],["expr","->",["expr","tuple",["sym","y"]],["expr","block",["line",1,null],["sym","body"]]]]}
+{"rule":"parsestmt","input":"g(f(x) do y\n body end)","version":[1,6],"expr":["expr","call",["sym","g"],["expr","do",["expr","call",["sym","f"],["sym","x"]],["expr","->",["expr","tuple",["sym","y"]],["expr","block",["line",2,null],["sym","body"]]]]]}
+{"rule":"parsestmt","input":"f(a=1)","version":[1,6],"expr":["expr","call",["sym","f"],["expr","kw",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"f(; b=2)","version":[1,6],"expr":["expr","call",["sym","f"],["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]]]}
+{"rule":"parsestmt","input":"f(a=1; b=2)","version":[1,6],"expr":["expr","call",["sym","f"],["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","kw",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"f(a; b; c)","version":[1,6],"expr":["expr","call",["sym","f"],["expr","parameters",["expr","parameters",["sym","c"]],["sym","b"]],["sym","a"]]}
+{"rule":"parsestmt","input":"+(a=1,)","version":[1,6],"expr":["expr","call",["sym","+"],["expr","kw",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(a=1)()","version":[1,6],"expr":["expr","call",["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(x=1) != 2","version":[1,6],"expr":["expr","call",["sym","!="],["expr","=",["sym","x"],["int",1,"Int64"]],["int",2,"Int64"]]}
+{"rule":"parsestmt","input":"+(a=1)","version":[1,6],"expr":["expr","call",["sym","+"],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(a=1)'","version":[1,6],"expr":["expr","'",["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(a=1)'ᵀ","version":[1,6],"expr":["expr","call",["sym","'ᵀ"],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"f.(a=1; b=2)","version":[1,6],"expr":["expr",".",["sym","f"],["expr","tuple",["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","kw",["sym","a"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"(a=1,)","version":[1,6],"expr":["expr","tuple",["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(a=1,; b=2)","version":[1,6],"expr":["expr","tuple",["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(a=1,; b=2; c=3)","version":[1,6],"expr":["expr","tuple",["expr","parameters",["expr","parameters",["expr","kw",["sym","c"],["int",3,"Int64"]]],["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"x[i=j]","version":[1,6],"expr":["expr","ref",["sym","x"],["expr","kw",["sym","i"],["sym","j"]]]}
+{"rule":"parsestmt","input":"(i=j)[x]","version":[1,6],"expr":["expr","ref",["expr","=",["sym","i"],["sym","j"]],["sym","x"]]}
+{"rule":"parsestmt","input":"x[a, b; i=j]","version":[1,6],"expr":["expr","ref",["sym","x"],["expr","parameters",["expr","=",["sym","i"],["sym","j"]]],["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"(i=j){x}","version":[1,6],"expr":["expr","curly",["expr","=",["sym","i"],["sym","j"]],["sym","x"]]}
+{"rule":"parsestmt","input":"x{a, b; i=j}","version":[1,6],"expr":["expr","curly",["sym","x"],["expr","parameters",["expr","=",["sym","i"],["sym","j"]]],["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"[a=1,; b=2]","version":[1,6],"expr":["expr","vect",["expr","parameters",["expr","=",["sym","b"],["int",2,"Int64"]]],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"{a=1,; b=2}","version":[1,6],"expr":["expr","braces",["expr","parameters",["expr","=",["sym","b"],["int",2,"Int64"]]],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"f(a .= 1)","version":[1,6],"expr":["expr","call",["sym","f"],["expr",".=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"f(((a = 1)))","version":[1,6],"expr":["expr","call",["sym","f"],["expr","kw",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(((a = 1)),)","version":[1,6],"expr":["expr","tuple",["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"(;((a = 1)),)","version":[1,6],"expr":["expr","tuple",["expr","parameters",["expr","kw",["sym","a"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"a.b","version":[1,6],"expr":["expr",".",["sym","a"],["quotenode",["sym","b"]]]}
+{"rule":"parsestmt","input":"a.$b","version":[1,6],"expr":["expr",".",["sym","a"],["quotenode",["expr","$",["sym","b"]]]]}
+{"rule":"parsestmt","input":"a.:b","version":[1,6],"expr":["expr",".",["sym","a"],["quotenode",["sym","b"]]]}
+{"rule":"parsestmt","input":"a.@b x","version":[1,6],"expr":["expr","macrocall",["expr",".",["sym","a"],["quotenode",["sym","@b"]]],["line",1,null],["sym","x"]]}
+{"rule":"parsestmt","input":"f.(x,y)","version":[1,6],"expr":["expr",".",["sym","f"],["expr","tuple",["sym","x"],["sym","y"]]]}
+{"rule":"parsestmt","input":"f.(x=1)","version":[1,6],"expr":["expr",".",["sym","f"],["expr","tuple",["expr","kw",["sym","x"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"f.(a=1; b=2)","version":[1,6],"expr":["expr",".",["sym","f"],["expr","tuple",["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","kw",["sym","a"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"(a=1).()","version":[1,6],"expr":["expr",".",["expr","=",["sym","a"],["int",1,"Int64"]],["expr","tuple"]]}
+{"rule":"parsestmt","input":"x .+ y","version":[1,6],"expr":["expr","call",["sym",".+"],["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"(x=1) .+ y","version":[1,6],"expr":["expr","call",["sym",".+"],["expr","=",["sym","x"],["int",1,"Int64"]],["sym","y"]]}
+{"rule":"parsestmt","input":"a .< b .< c","version":[1,6],"expr":["expr","comparison",["sym","a"],["sym",".<"],["sym","b"],["sym",".<"],["sym","c"]]}
+{"rule":"parsestmt","input":"a .< (.<) .< c","version":[1,6],"expr":["expr","comparison",["sym","a"],["sym",".<"],["expr",".",["sym","<"]],["sym",".<"],["sym","c"]]}
+{"rule":"parsestmt","input":".*(x)","version":[1,6],"expr":["expr","call",["sym",".*"],["sym","x"]]}
+{"rule":"parsestmt","input":".+(x)","version":[1,6],"expr":["expr","call",["sym",".+"],["sym","x"]]}
+{"rule":"parsestmt","input":".+x","version":[1,6],"expr":["expr","call",["sym",".+"],["sym","x"]]}
+{"rule":"parsestmt","input":"(.+)(x)","version":[1,6],"expr":["expr","call",["expr",".",["sym","+"]],["sym","x"]]}
+{"rule":"parsestmt","input":"(.+).(x)","version":[1,6],"expr":["expr",".",["expr",".",["sym","+"]],["expr","tuple",["sym","x"]]]}
+{"rule":"parsestmt","input":".+","version":[1,6],"expr":["expr",".",["sym","+"]]}
+{"rule":"parsestmt","input":":.+","version":[1,6],"expr":["quotenode",["sym",".+"]]}
+{"rule":"parsestmt","input":":(.+)","version":[1,6],"expr":["expr","quote",["expr",".",["sym","+"]]]}
+{"rule":"parsestmt","input":"quote .+ end","version":[1,6],"expr":["expr","quote",["expr","block",["line",1,null],["expr",".",["sym","+"]]]]}
+{"rule":"parsestmt","input":".+{x}","version":[1,6],"expr":["expr","curly",["sym",".+"],["sym","x"]]}
+{"rule":"parsestmt","input":":.=","version":[1,6],"expr":["quotenode",["sym",".="]]}
+{"rule":"parsestmt","input":":(.=)","version":[1,6],"expr":["quotenode",["sym",".="]]}
+{"rule":"parsestmt","input":"f(.+)","version":[1,6],"expr":["expr","call",["sym","f"],["expr",".",["sym","+"]]]}
+{"rule":"parsestmt","input":"(a, .+)","version":[1,6],"expr":["expr","tuple",["sym","a"],["expr",".",["sym","+"]]]}
+{"rule":"parsestmt","input":"A.:.+","version":[1,6],"expr":["expr",".",["sym","A"],["quotenode",["sym",".+"]]]}
+{"rule":"parsestmt","input":"./x","version":[1,6],"expr":["expr","call",["expr","error",["expr",".",["sym","/"]]],["sym","x"]]}
+{"rule":"parsestmt","input":"x += y","version":[1,6],"expr":["expr","+=",["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"x .+= y","version":[1,6],"expr":["expr",".+=",["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":":+=","version":[1,6],"expr":["quotenode",["sym","+="]]}
+{"rule":"parsestmt","input":":(+=)","version":[1,6],"expr":["quotenode",["sym","+="]]}
+{"rule":"parsestmt","input":":.+=","version":[1,6],"expr":["quotenode",["sym",".+="]]}
+{"rule":"parsestmt","input":":(.+=)","version":[1,6],"expr":["quotenode",["sym",".+="]]}
+{"rule":"parsestmt","input":"x −= y","version":[1,6],"expr":["expr","-=",["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"let x=1\n end","version":[1,6],"expr":["expr","let",["expr","=",["sym","x"],["int",1,"Int64"]],["expr","block",["line",2,null]]]}
+{"rule":"parsestmt","input":"let x=1 ; end","version":[1,6],"expr":["expr","let",["expr","=",["sym","x"],["int",1,"Int64"]],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"let x ; end","version":[1,6],"expr":["expr","let",["sym","x"],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"let x::1 ; end","version":[1,6],"expr":["expr","let",["expr","::",["sym","x"],["int",1,"Int64"]],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"let x=1,y=2 end","version":[1,6],"expr":["expr","let",["expr","block",["expr","=",["sym","x"],["int",1,"Int64"]],["expr","=",["sym","y"],["int",2,"Int64"]]],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"let x+=1 ; end","version":[1,6],"expr":["expr","let",["expr","block",["expr","+=",["sym","x"],["int",1,"Int64"]]],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"let ; end","version":[1,6],"expr":["expr","let",["expr","block"],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"let ; body end","version":[1,6],"expr":["expr","let",["expr","block"],["expr","block",["line",1,null],["sym","body"]]]}
+{"rule":"parsestmt","input":"let\na\nb\nend","version":[1,6],"expr":["expr","let",["expr","block"],["expr","block",["line",2,null],["sym","a"],["line",3,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"A where T","version":[1,6],"expr":["expr","where",["sym","A"],["sym","T"]]}
+{"rule":"parsestmt","input":"A where {T}","version":[1,6],"expr":["expr","where",["sym","A"],["sym","T"]]}
+{"rule":"parsestmt","input":"A where {S, T}","version":[1,6],"expr":["expr","where",["sym","A"],["sym","S"],["sym","T"]]}
+{"rule":"parsestmt","input":"A where {X, Y; Z}","version":[1,6],"expr":["expr","where",["sym","A"],["expr","parameters",["sym","Z"]],["sym","X"],["sym","Y"]]}
+{"rule":"parsestmt","input":"@m\n","version":[1,6],"expr":["expr","macrocall",["sym","@m"],["line",1,null]]}
+{"rule":"parsestmt","input":"\n@m","version":[1,6],"expr":["expr","macrocall",["sym","@m"],["line",2,null]]}
+{"rule":"parsestmt","input":"@m(x; a)","version":[1,6],"expr":["expr","macrocall",["sym","@m"],["line",1,null],["expr","parameters",["sym","a"]],["sym","x"]]}
+{"rule":"parsestmt","input":"@m(a=1; b=2)","version":[1,6],"expr":["expr","macrocall",["sym","@m"],["line",1,null],["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","=",["sym","a"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"@.","version":[1,6],"expr":["expr","macrocall",["sym","@__dot__"],["line",1,null]]}
+{"rule":"parsestmt","input":"using A: @.","version":[1,6],"expr":["expr","using",["expr",":",["expr",".",["sym","A"]],["expr",".",["sym","@__dot__"]]]]}
+{"rule":"parsestmt","input":"@var\"#\" a","version":[1,6],"expr":["expr","macrocall",["sym","@#"],["line",1,null],["sym","a"]]}
+{"rule":"parsestmt","input":"@var\"\\\"\" a","version":[1,6],"expr":["expr","macrocall",["sym","@\""],["line",1,null],["sym","a"]]}
+{"rule":"parsestmt","input":"A.@var\"#\" a","version":[1,6],"expr":["expr","macrocall",["expr",".",["sym","A"],["quotenode",["sym","@#"]]],["line",1,null],["sym","a"]]}
+{"rule":"parsestmt","input":"@S[a,b]","version":[1,6],"expr":["expr","macrocall",["sym","@S"],["line",1,null],["expr","vect",["sym","a"],["sym","b"]]]}
+{"rule":"parsestmt","input":"@S[a b]","version":[1,6],"expr":["expr","macrocall",["sym","@S"],["line",1,null],["expr","hcat",["sym","a"],["sym","b"]]]}
+{"rule":"parsestmt","input":"@S[a; b]","version":[1,6],"expr":["expr","macrocall",["sym","@S"],["line",1,null],["expr","vcat",["sym","a"],["sym","b"]]]}
+{"rule":"parsestmt","input":"@S[a ;; b]","version":[1,7],"expr":["expr","macrocall",["sym","@S"],["line",1,null],["expr","ncat",["int",2,"Int64"],["sym","a"],["sym","b"]]]}
+{"rule":"parsestmt","input":"var\"x\"","version":[1,6],"expr":["sym","x"]}
+{"rule":"parsestmt","input":"var\"\"","version":[1,6],"expr":["sym",""]}
+{"rule":"parsestmt","input":"var\"\\\"\"","version":[1,6],"expr":["sym","\""]}
+{"rule":"parsestmt","input":"var\"\\\\\\\"\"","version":[1,6],"expr":["sym","\\\""]}
+{"rule":"parsestmt","input":"var\"\\\\x\"","version":[1,6],"expr":["sym","\\\\x"]}
+{"rule":"parsestmt","input":"var\"x\"+y","version":[1,6],"expr":["expr","call",["sym","+"],["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"[x,y ; z]","version":[1,6],"expr":["expr","vect",["expr","parameters",["sym","z"]],["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"[a ;;; b ;;;; c]","version":[1,7],"expr":["expr","ncat",["int",4,"Int64"],["expr","nrow",["int",3,"Int64"],["sym","a"],["sym","b"]],["sym","c"]]}
+{"rule":"parsestmt","input":"[a b ; c d]","version":[1,6],"expr":["expr","vcat",["expr","row",["sym","a"],["sym","b"]],["expr","row",["sym","c"],["sym","d"]]]}
+{"rule":"parsestmt","input":"[a\nb]","version":[1,6],"expr":["expr","vcat",["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"[a b]","version":[1,6],"expr":["expr","hcat",["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"[a b ; c d]","version":[1,6],"expr":["expr","vcat",["expr","row",["sym","a"],["sym","b"]],["expr","row",["sym","c"],["sym","d"]]]}
+{"rule":"parsestmt","input":"T[a ;;; b ;;;; c]","version":[1,7],"expr":["expr","typed_ncat",["sym","T"],["int",4,"Int64"],["expr","nrow",["int",3,"Int64"],["sym","a"],["sym","b"]],["sym","c"]]}
+{"rule":"parsestmt","input":"T[a b ; c d]","version":[1,6],"expr":["expr","typed_vcat",["sym","T"],["expr","row",["sym","a"],["sym","b"]],["expr","row",["sym","c"],["sym","d"]]]}
+{"rule":"parsestmt","input":"T[a\nb]","version":[1,6],"expr":["expr","typed_vcat",["sym","T"],["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"T[a b]","version":[1,6],"expr":["expr","typed_hcat",["sym","T"],["sym","a"],["sym","b"]]}
+{"rule":"parsestmt","input":"T[a b ; c d]","version":[1,6],"expr":["expr","typed_vcat",["sym","T"],["expr","row",["sym","a"],["sym","b"]],["expr","row",["sym","c"],["sym","d"]]]}
+{"rule":"parsestmt","input":"(x for a in as for b in bs)","version":[1,6],"expr":["expr","flatten",["expr","generator",["expr","generator",["sym","x"],["expr","=",["sym","b"],["sym","bs"]]],["expr","=",["sym","a"],["sym","as"]]]]}
+{"rule":"parsestmt","input":"(x for a in as, b in bs)","version":[1,6],"expr":["expr","generator",["sym","x"],["expr","=",["sym","a"],["sym","as"]],["expr","=",["sym","b"],["sym","bs"]]]}
+{"rule":"parsestmt","input":"(x for a in as, b in bs if z)","version":[1,6],"expr":["expr","generator",["sym","x"],["expr","filter",["sym","z"],["expr","=",["sym","a"],["sym","as"]],["expr","=",["sym","b"],["sym","bs"]]]]}
+{"rule":"parsestmt","input":"(x for a in as, b in bs for c in cs, d in ds)","version":[1,6],"expr":["expr","flatten",["expr","generator",["expr","generator",["sym","x"],["expr","=",["sym","c"],["sym","cs"]],["expr","=",["sym","d"],["sym","ds"]]],["expr","=",["sym","a"],["sym","as"]],["expr","=",["sym","b"],["sym","bs"]]]]}
+{"rule":"parsestmt","input":"(x for a in as for b in bs if z)","version":[1,6],"expr":["expr","flatten",["expr","generator",["expr","generator",["sym","x"],["expr","filter",["sym","z"],["expr","=",["sym","b"],["sym","bs"]]]],["expr","=",["sym","a"],["sym","as"]]]]}
+{"rule":"parsestmt","input":"(x for a in as if z for b in bs)","version":[1,6],"expr":["expr","flatten",["expr","generator",["expr","generator",["sym","x"],["expr","=",["sym","b"],["sym","bs"]]],["expr","filter",["sym","z"],["expr","=",["sym","a"],["sym","as"]]]]]}
+{"rule":"parsestmt","input":"[x for a = as for b = bs if cond1 for c = cs if cond2]","version":[1,6],"expr":["expr","comprehension",["expr","flatten",["expr","generator",["expr","flatten",["expr","generator",["expr","generator",["sym","x"],["expr","filter",["sym","cond2"],["expr","=",["sym","c"],["sym","cs"]]]],["expr","filter",["sym","cond1"],["expr","=",["sym","b"],["sym","bs"]]]]],["expr","=",["sym","a"],["sym","as"]]]]]}
+{"rule":"parsestmt","input":"[x for a = as if begin cond2 end]","version":[1,6],"expr":["expr","comprehension",["expr","generator",["sym","x"],["expr","filter",["expr","block",["line",1,null],["sym","cond2"]],["expr","=",["sym","a"],["sym","as"]]]]]}
+{"rule":"parsestmt","input":"(x for a in as if z)","version":[1,6],"expr":["expr","generator",["sym","x"],["expr","filter",["sym","z"],["expr","=",["sym","a"],["sym","as"]]]]}
+{"rule":"parsestmt","input":"try x catch e; y end","version":[1,6],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["sym","e"],["expr","block",["line",1,null],["sym","y"]]]}
+{"rule":"parsestmt","input":"try x finally y end","version":[1,6],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["bool",false],["bool",false],["expr","block",["line",1,null],["sym","y"]]]}
+{"rule":"parsestmt","input":"try x catch e; y finally z end","version":[1,6],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["sym","e"],["expr","block",["line",1,null],["sym","y"]],["expr","block",["line",1,null],["sym","z"]]]}
+{"rule":"parsestmt","input":"try x catch e; y else z end","version":[1,8],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["sym","e"],["expr","block",["line",1,null],["sym","y"]],["bool",false],["expr","block",["line",1,null],["sym","z"]]]}
+{"rule":"parsestmt","input":"try x catch e; y else z finally w end","version":[1,8],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["sym","e"],["expr","block",["line",1,null],["sym","y"]],["expr","block",["line",1,null],["sym","w"]],["expr","block",["line",1,null],["sym","z"]]]}
+{"rule":"parsestmt","input":"try x finally y catch e z end","version":[1,6],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["sym","e"],["expr","block",["line",1,null],["sym","z"]],["expr","block",["line",1,null],["sym","y"]]]}
+{"rule":"parsestmt","input":"try x end","version":[1,6],"expr":["expr","try",["expr","block",["line",1,null],["sym","x"]],["bool",false],["bool",false],["expr","block",["expr","error"]]]}
+{"rule":"parsestmt","input":"2x","version":[1,6],"expr":["expr","call",["sym","*"],["int",2,"Int64"],["sym","x"]]}
+{"rule":"parsestmt","input":"(2)(3)x","version":[1,6],"expr":["expr","call",["sym","*"],["int",2,"Int64"],["int",3,"Int64"],["sym","x"]]}
+{"rule":"parsestmt","input":"\"x\" f","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@doc"],["line",1,null],["string","x"],["sym","f"]]}
+{"rule":"parsestmt","input":"\n\"x\" f","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@doc"],["line",2,null],["string","x"],["sym","f"]]}
+{"rule":"parsestmt","input":"foo\"str\"","version":[1,6],"expr":["expr","macrocall",["sym","@foo_str"],["line",1,null],["string","str"]]}
+{"rule":"parsestmt","input":"\n`str`","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@cmd"],["line",2,null],["string","str"]]}
+{"rule":"parsestmt","input":"foo`str`","version":[1,6],"expr":["expr","macrocall",["sym","@foo_cmd"],["line",1,null],["string","str"]]}
+{"rule":"parsestmt","input":"foo`str`flag","version":[1,6],"expr":["expr","macrocall",["sym","@foo_cmd"],["line",1,null],["string","str"],["string","flag"]]}
+{"rule":"parsestmt","input":"foo```\n  a\n  b```","version":[1,6],"expr":["expr","macrocall",["sym","@foo_cmd"],["line",1,null],["string","a\nb"]]}
+{"rule":"parsestmt","input":"@foo_cmd `str`","version":[1,6],"expr":["expr","macrocall",["sym","@foo_cmd"],["line",1,null],["expr","macrocall",["globalref","Core","@cmd"],["line",1,null],["string","str"]]]}
+{"rule":"parsestmt","input":"return x","version":[1,6],"expr":["expr","return",["sym","x"]]}
+{"rule":"parsestmt","input":"return","version":[1,6],"expr":["expr","return",["nothing"]]}
+{"rule":"parsestmt","input":"0x00000000000000001","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@uint128_str"],["line",1,null],["string","0x00000000000000001"]]}
+{"rule":"parsestmt","input":"(0x00000000000000001)","version":[1,6],"expr":["expr","macrocall",["globalref","Core","@uint128_str"],["line",1,null],["string","0x00000000000000001"]]}
+{"rule":"parsestmt","input":"struct A end","version":[1,6],"expr":["expr","struct",["bool",false],["sym","A"],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"mutable struct A end","version":[1,6],"expr":["expr","struct",["bool",true],["sym","A"],["expr","block",["line",1,null]]]}
+{"rule":"parsestmt","input":"struct A <: B \n a::X \n end","version":[1,6],"expr":["expr","struct",["bool",false],["expr","<:",["sym","A"],["sym","B"]],["expr","block",["line",2,null],["expr","::",["sym","a"],["sym","X"]]]]}
+{"rule":"parsestmt","input":"struct A \n a \n b \n end","version":[1,6],"expr":["expr","struct",["bool",false],["sym","A"],["expr","block",["line",2,null],["sym","a"],["line",3,null],["sym","b"]]]}
+{"rule":"parsestmt","input":"struct A const a end","version":[1,8],"expr":["expr","struct",["bool",false],["sym","A"],["expr","block",["line",1,null],["expr","const",["sym","a"]]]]}
+{"rule":"parsestmt","input":"struct A \n \"doc\" \n a end","version":[1,6],"expr":["expr","struct",["bool",false],["sym","A"],["expr","block",["line",2,null],["string","doc"],["sym","a"]]]}
+{"rule":"parsestmt","input":"typegroup\nstruct A\nend\nend","version":[1,14],"expr":["expr","typegroup",["expr","block",["line",2,null],["expr","struct",["bool",false],["sym","A"],["expr","block",["line",2,null]]]]]}
+{"rule":"parsestmt","input":"export a","version":[1,6],"expr":["expr","export",["sym","a"]]}
+{"rule":"parsestmt","input":"export @a","version":[1,6],"expr":["expr","export",["sym","@a"]]}
+{"rule":"parsestmt","input":"export @var\"'\"","version":[1,6],"expr":["expr","export",["sym","@'"]]}
+{"rule":"parsestmt","input":"export a, \n @b","version":[1,6],"expr":["expr","export",["sym","a"],["sym","@b"]]}
+{"rule":"parsestmt","input":"export +, ==","version":[1,6],"expr":["expr","export",["sym","+"],["sym","=="]]}
+{"rule":"parsestmt","input":"export \n a","version":[1,6],"expr":["expr","export",["sym","a"]]}
+{"rule":"parsestmt","input":"global x","version":[1,6],"expr":["expr","global",["sym","x"]]}
+{"rule":"parsestmt","input":"local x","version":[1,6],"expr":["expr","local",["sym","x"]]}
+{"rule":"parsestmt","input":"global x,y","version":[1,6],"expr":["expr","global",["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"global const x = 1","version":[1,6],"expr":["expr","const",["expr","global",["expr","=",["sym","x"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"local const x = 1","version":[1,6],"expr":["expr","const",["expr","local",["expr","=",["sym","x"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"const global x = 1","version":[1,6],"expr":["expr","const",["expr","global",["expr","=",["sym","x"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"const local x = 1","version":[1,6],"expr":["expr","const",["expr","local",["expr","=",["sym","x"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"const x,y = 1,2","version":[1,6],"expr":["expr","const",["expr","=",["expr","tuple",["sym","x"],["sym","y"]],["expr","tuple",["int",1,"Int64"],["int",2,"Int64"]]]]}
+{"rule":"parsestmt","input":"const x = 1","version":[1,6],"expr":["expr","const",["expr","=",["sym","x"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"global x ~ 1","version":[1,6],"expr":["expr","global",["expr","call",["sym","~"],["sym","x"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"global x += 1","version":[1,6],"expr":["expr","global",["expr","+=",["sym","x"],["int",1,"Int64"]]]}
+{"rule":"parsestmt","input":"global (x,y)","version":[1,6],"expr":["expr","global",["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"local (x,y)","version":[1,6],"expr":["expr","local",["sym","x"],["sym","y"]]}
+{"rule":"parsestmt","input":"(;)","version":[1,6],"expr":["expr","tuple",["expr","parameters"]]}
+{"rule":"parsestmt","input":"(; a=1)","version":[1,6],"expr":["expr","tuple",["expr","parameters",["expr","kw",["sym","a"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"(; a=1; b=2)","version":[1,6],"expr":["expr","tuple",["expr","parameters",["expr","parameters",["expr","kw",["sym","b"],["int",2,"Int64"]]],["expr","kw",["sym","a"],["int",1,"Int64"]]]]}
+{"rule":"parsestmt","input":"(a; b; c,d)","version":[1,6],"expr":["expr","tuple",["expr","parameters",["expr","parameters",["sym","c"],["sym","d"]],["sym","b"]],["sym","a"]]}
+{"rule":"parsestmt","input":"module A end","version":[1,6],"expr":["expr","module",["bool",true],["sym","A"],["expr","block",["line",1,null],["line",1,null]]]}
+{"rule":"parsestmt","input":"baremodule A end","version":[1,6],"expr":["expr","module",["bool",false],["sym","A"],["expr","block",["line",1,null],["line",1,null]]]}
+{"rule":"parsestmt","input":"--","version":[1,6],"expr":["expr","error",["string","invalid operator: `--`"]]}
+{"rule":"parseall","input":"a b","version":[1,6],"expr":["expr","toplevel",["line",1,null],["sym","a"],["line",1,null],["expr","error",["sym","b"]]]}
+{"rule":"parsestmt","input":"(x","version":[1,6],"expr":["expr","block",["sym","x"],["expr","error"]]}
+{"rule":"parsestmt","input":"x do","version":[1,6],"expr":["expr","block",["sym","x"],["expr","error",["sym","do"]]]}
+{"rule":"parsestmt","input":"x var\"y\"","version":[1,6],"expr":["expr","block",["sym","x"],["expr","error",["sym","var"],["unknown","✘"],["string","y"],["unknown","✘"]]]}
+{"rule":"parsestmt","input":"var\"y","version":[1,6],"expr":["expr","var",["sym","y"],["expr","error"]]}
+{"rule":"parsestmt","input":"import A","version":[1,6],"expr":["expr","import",["expr",".",["sym","A"]]]}
+{"rule":"parsestmt","input":"import A.(:b).:c: x.:z","version":[1,6],"expr":["expr","import",["expr",":",["expr",".",["sym","A"],["sym","b"],["sym","c"]],["expr",".",["sym","x"],["sym","z"]]]]}
+{"rule":"parsestmt","input":"import A.:+","version":[1,6],"expr":["expr","import",["expr",".",["sym","A"],["sym","+"]]]}
+{"rule":"parsestmt","input":"import A.(:+)","version":[1,6],"expr":["expr","import",["expr",".",["sym","A"],["sym","+"]]]}
+{"rule":"parsestmt","input":"import A.:(+)","version":[1,6],"expr":["expr","import",["expr",".",["sym","A"],["sym","+"]]]}
+{"rule":"parsestmt","input":"import A.:(+) as y","version":[1,6],"expr":["expr","import",["expr","as",["expr",".",["sym","A"],["sym","+"]],["sym","y"]]]}

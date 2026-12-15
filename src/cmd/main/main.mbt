@@ -1,0 +1,325 @@
+///|
+fn json_escape_for_cli(text : String) -> String {
+  let mut out = ""
+  for c in text {
+    if c == '\\' {
+      out += "\\\\"
+    } else if c == '"' {
+      out += "\\\""
+    } else if c == '\n' {
+      out += "\\n"
+    } else if c == '\r' {
+      out += "\\r"
+    } else if c == '\t' {
+      out += "\\t"
+    } else if c.to_int() < 0x20 {
+      let digits = "0123456789abcdef".to_array()
+      out += "\\u00" +
+        digits[c.to_int() >> 4].to_string() +
+        digits[c.to_int() & 15].to_string()
+    } else {
+      out += c.to_string()
+    }
+  }
+  out
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.length() < 2 {
+    println("usage: julia_syntax parse|stmt|atom|tokens <file>")
+    return
+  }
+  let mut command = ""
+  let mut command_index = -1
+  for i in 0..<args.length() {
+    if args[i] == "parse" ||
+      args[i] == "stmt" ||
+      args[i] == "atom" ||
+      args[i] == "tokens" ||
+      args[i] == "raw" ||
+      args[i] == "production" ||
+      args[i] == "rawparse" ||
+      args[i] == "kinds" ||
+      args[i] == "token-cases" ||
+      args[i] == "diag-cases" ||
+      args[i] == "expr-cases" ||
+      args[i] == "norm-cases" ||
+      args[i] == "diag-show" ||
+      args[i] == "bench" ||
+      args[i] == "bench-tokens" ||
+      args[i] == "bench-green" ||
+      args[i] == "bench-rawparse" ||
+      args[i] == "bench-encode" {
+      command = args[i]
+      command_index = i
+    }
+  }
+  if command_index < 0 || command_index >= args.length() - 1 {
+    println("usage: julia_syntax parse|stmt|atom|tokens|production <file>")
+    return
+  }
+  let path = args[args.length() - 1]
+  let mut version = (1, 6)
+  for i in 0..<args.length() {
+    if args[i] == "--version" && i + 1 < args.length() {
+      let v = args[i + 1]
+      let dash = v.find("-")
+      match dash {
+        Some(j) => {
+          let major = @string.parse_int(v.substring(start=0, end=j)) catch {
+            _ => 1
+          }
+          let minor = @string.parse_int(
+            v.substring(start=j + 1, end=v.length()),
+          ) catch {
+            _ => 15
+          }
+          version = (major, minor)
+        }
+        None => ()
+      }
+    }
+  }
+  let text = @fs.read_file_to_string(path) catch {
+    e => {
+      eprintln("failed to read input")
+      return
+    }
+  }
+  let mut keep_parens = false
+  for arg in args {
+    if arg == "--keep-parens" {
+      keep_parens = true
+    }
+  }
+  match command {
+    "parse" => {
+      let stream = @jl.ParseStream::new(text, version~)
+      ignore(@jl.parse_bang(stream, rule="all"))
+      let tree = @jl.build_syntax_tree(stream, keep_parens~)
+      println(tree.to_sexpr())
+      for d in stream.diagnostics() {
+        eprintln("diag \{d.first_byte()}:\{d.last_byte()} \{d.message()}")
+      }
+    }
+    "production" => {
+      let production = args[command_index + 1]
+      println(
+        @jl.parse_production_syntax(text, production, version~).to_sexpr(),
+      )
+    }
+    "raw" => {
+      let stream = @jl.parse_all_stream(text)
+      for i, node in stream.output_nodes() {
+        println(
+          "\{i}\t\{node.kind().name()}\tspan=\{node.byte_span}\tdesc=\{node.node_span()}\tflags=\{node.flags()}\tterm=\{node.is_terminal()}",
+        )
+      }
+    }
+    "kinds" => println(@jl.parse_all_syntax(text).to_sexpr(show_kind=true))
+    "stmt" => println(@jl.parse_statement_syntax(text).to_sexpr())
+    "atom" => println(@jl.parse_atom_syntax(text).to_sexpr())
+    "tokens" => {
+      let source = @jl.SourceBytes::new(text)
+      for token in @jl.tokenize_bytes(source) {
+        let body = if token.kind == @jl.k_end_marker {
+          ""
+        } else {
+          source.slice(token.start, token.end)
+        }
+        let escaped = body
+          .replace(old="\\", new="\\\\")
+          .replace(old="\n", new="\\n")
+          .replace(old="\r", new="\\r")
+          .replace(old="\t", new="\\t")
+        println(
+          "\{token.start}\t\{token.end}\t\{token.kind.name()}\t\{token.precedence}\t\{escaped}",
+        )
+      }
+    }
+    "token-cases" =>
+      // Batch differential mode: one recorded JSON object per line; emit one
+      // compact JSON array of actual tokens per input line.
+      for line in text.split("\n") {
+        if line.trim().is_empty() {
+          continue
+        }
+        let parsed = @json.parse(line) catch { _ => continue }
+        guard parsed is @json.Json::Object(obj) else { continue }
+        let input = match obj.get("input") {
+          Some(@json.Json::String(s)) => s
+          _ => continue
+        }
+        let actual = @jl.tokenize(input)
+        let mut out = "["
+        for i, token in actual {
+          if i > 0 {
+            out += ","
+          }
+          out += "[\{token.start},\{token.end},\{token.kind.to_int()},\{token.precedence}]"
+        }
+        println(out + "]")
+      }
+    "diag-cases" =>
+      for line in text.split("\n") {
+        if line.trim().is_empty() {
+          continue
+        }
+        let parsed = @json.parse(line) catch { _ => continue }
+        guard parsed is @json.Json::Object(obj) else { continue }
+        let input = match obj.get("input") {
+          Some(@json.Json::String(s)) => s
+          _ => continue
+        }
+        let rule = match obj.get("rule") {
+          Some(@json.Json::String(s)) => s
+          _ => "all"
+        }
+        let version = match obj.get("version") {
+          Some(@json.Json::Array(a)) if a.length() == 2 =>
+            match (a[0], a[1]) {
+              (@json.Json::Number(ma), @json.Json::Number(mi)) =>
+                (ma.to_int(), mi.to_int())
+              _ => (1, 6)
+            }
+          _ => (1, 6)
+        }
+        let stream = @jl.ParseStream::new(input, version~)
+        ignore(@jl.parse_bang(stream, rule~))
+        let only_first = match obj.get("only_first") {
+          Some(@json.Json::True) => true
+          _ => false
+        }
+        let mut out = "["
+        for i, d in stream.diagnostics() {
+          if only_first && i > 0 {
+            break
+          }
+          if i > 0 {
+            out += ","
+          }
+          let msg = json_escape_for_cli(d.message())
+          let level = if d.is_error() { "error" } else { "warning" }
+          out += "[\{d.first_byte()},\{d.last_byte()},\"\{level}\",\"\{msg}\"]"
+        }
+        println(out + "]")
+      }
+    "expr-cases" =>
+      for line in text.split("\n") {
+        if line.trim().is_empty() {
+          continue
+        }
+        let parsed = @json.parse(line) catch { _ => continue }
+        guard parsed is @json.Json::Object(obj) else { continue }
+        let input = match obj.get("input") {
+          Some(@json.Json::String(s)) => s
+          _ => continue
+        }
+        let rule = match obj.get("rule") {
+          Some(@json.Json::String(s)) => s
+          _ => "parseall"
+        }
+        let version = match obj.get("version") {
+          Some(@json.Json::Array(a)) if a.length() == 2 =>
+            match (a[0], a[1]) {
+              (@json.Json::Number(ma), @json.Json::Number(mi)) =>
+                (ma.to_int(), mi.to_int())
+              _ => (1, 6)
+            }
+          _ => (1, 6)
+        }
+        let stream = @jl.ParseStream::new(input, version~)
+        let parse_rule = if rule == "parseatom" {
+          "atom"
+        } else if rule == "parsestmt" {
+          "statement"
+        } else {
+          "all"
+        }
+        ignore(@jl.parse_bang(stream, rule=parse_rule))
+        let tree = @jl.build_expr_syntax_tree(stream)
+        let source = stream.text_bytes()
+        println(@jl.syntax_node_to_expr(tree, source).to_json())
+      }
+    "norm-cases" =>
+      for line in text.split("\n") {
+        if line.trim().is_empty() {
+          continue
+        }
+        let parsed = @json.parse(line) catch { _ => continue }
+        guard parsed is @json.Json::Object(obj) else { continue }
+        match obj.get("input") {
+          Some(@json.Json::String(s)) => println(@jl.normalize_identifier(s))
+          _ => ()
+        }
+      }
+    "diag-show" => {
+      let sf = @jl.SourceFile::new(text)
+      let stream = @jl.parse_all_stream(text)
+      println(@jl.show_diagnostics(sf, stream.diagnostics()))
+    }
+    "bench"
+    | "bench-tokens"
+    | "bench-green"
+    | "bench-rawparse"
+    | "bench-encode" => {
+      // `bench [iterations] <file>`: the file is the last argument unless it
+      // is a bare iteration count.
+      let mut iterations = 20
+      let mut path = args[args.length() - 1]
+      let last_n = @string.parse_int(path) catch { _ => -1 }
+      if last_n >= 0 && args.length() >= 2 {
+        iterations = last_n
+        path = args[args.length() - 2]
+      }
+      for i in (command_index + 1)..<args.length() {
+        let n = @string.parse_int(args[i]) catch { _ => -1 }
+        if n >= 0 && args[i] != path {
+          iterations = n
+        }
+      }
+      let bench_text = @fs.read_file_to_string(args[args.length() - 1]) catch {
+        _ => {
+          println("failed to read input: \{args[args.length() - 1]}")
+          return
+        }
+      }
+      // Warm up both lexer and parser code paths.
+      let mut checksum = 0
+      let bench_once = fn() -> Int32 {
+        if command == "bench-encode" {
+          @jl.SourceBytes::new(bench_text).length()
+        } else if command == "bench-tokens" {
+          let toks = @jl.tokenize_bytes(@jl.SourceBytes::new(bench_text))
+          toks.length()
+        } else if command == "bench-rawparse" {
+          let stream = @jl.ParseStream::new(bench_text)
+          let ps = @jl.ParseState::new(stream)
+          @jl.parse_toplevel(ps)
+          stream.output_nodes().length()
+        } else {
+          let stream = @jl.parse_all_stream(bench_text)
+          if command == "bench-green" {
+            checksum += @jl.build_green_tree(stream).numchildren()
+          }
+          stream.output_nodes().length()
+        }
+      }
+      for _ in 0..<3 {
+        checksum += bench_once()
+      }
+      let start = @env.now()
+      for _ in 0..<iterations {
+        checksum += bench_once()
+      }
+      let elapsed_ms = (@env.now() - start).to_double()
+      let bytes = bench_text.length()
+      println(
+        "iterations=\{iterations} bytes=\{bytes} total_ms=\{elapsed_ms.to_string()} checksum=\{checksum}",
+      )
+    }
+    _ => println("unknown command: \{args[0]}")
+  }
+}

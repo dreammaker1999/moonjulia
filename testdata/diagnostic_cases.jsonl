@@ -1,0 +1,105 @@
+{"input":"₁","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":3,"level":"error","message":"identifier cannot begin with character '₁'"}]}
+{"input":":⥻","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"unknown unicode character '⥻'"}]}
+{"input":"\"X ‪ X\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":8,"level":"error","message":"unbalanced bidirectional unicode formatting \"X \\u202a X\""}]}
+{"input":"#= ‪ =#","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":9,"level":"error","message":"unbalanced bidirectional unicode formatting \"#= \\u202a =#\""}]}
+{"input":"\"X ‪ $xx‬\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":7,"level":"error","message":"unbalanced bidirectional unicode formatting \"X \\u202a \""},{"first":11,"last":13,"level":"error","message":"unbalanced bidirectional unicode formatting \"\\u202c\""}]}
+{"input":"0x","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":2,"level":"error","message":"invalid numeric constant"}]}
+{"input":"0x0.1","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":5,"level":"error","message":"hex float literal must contain `p` or `P`"}]}
+{"input":"+ #==# (a,b)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":7,"level":"error","message":"whitespace not allowed between prefix function call and argument list"}]}
+{"input":"1 -+ (a=1, b=2)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":5,"level":"error","message":"whitespace not allowed between prefix function call and argument list"}]}
+{"input":"\n+ (x, y)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":3,"last":3,"level":"error","message":"whitespace not allowed between prefix function call and argument list"}]}
+{"input":"function ($f) body end","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":10,"last":13,"level":"error","message":"Ambiguous signature. Add a trailing comma if this is a 1-argument anonymous function; remove parentheses if this is a macro call acting as function signature."}]}
+{"input":"A.@B.x","rule":"all","version":[1,6],"only_first":true,"diagnostics":[{"first":3,"last":4,"level":"error","message":"`@` must appear on first or last macro name component"}]}
+{"input":"@M.(x)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":3,"level":"error","message":"dot call syntax not supported for macros"}]}
+{"input":"a.[x]","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":5,"level":"error","message":"brackets are not allowed after `.`"}]}
+{"input":"a.{x}","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":5,"level":"error","message":"brackets are not allowed after `.`"}]}
+{"input":"try x end","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":9,"level":"error","message":"try without catch or finally"}]}
+{"input":"@A.$x a","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":4,"last":5,"level":"error","message":"invalid macro name"}]}
+{"input":"a, , b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":4,"last":4,"level":"error","message":"unexpected `,`"}]}
+{"input":")","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":1,"level":"error","message":"unexpected `)`"},{"first":1,"last":1,"level":"error","message":"extra tokens after end of expression"}]}
+{"input":"if\nfalse\nend","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":3,"last":3,"level":"error","message":"missing condition in `if`"}]}
+{"input":"if false\nelseif\nend","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":16,"last":16,"level":"error","message":"missing condition in `elseif`"}]}
+{"input":"f(x::V) where {V) = x","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":17,"last":16,"level":"error","message":"Expected `}` or `,`"},{"first":17,"last":21,"level":"error","message":"extra tokens after end of expression"}]}
+{"input":"[1)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":3,"last":2,"level":"error","message":"Expected `]` or `,`"},{"first":3,"last":3,"level":"error","message":"extra tokens after end of expression"}]}
+{"input":"f(x, y #=hi=#\ng(z)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":7,"last":6,"level":"error","message":"Expected `)` or `,`"}]}
+{"input":"(x, y \nz","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":5,"level":"error","message":"Expected `)` or `,`"}]}
+{"input":"function f(x, y \nz end","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":16,"last":15,"level":"error","message":"Expected `)` or `,`"}]}
+{"input":"sin. (1)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":5,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"x [i]","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":2,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"\nf() [i]","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":5,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"\nf() (i)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":5,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"\nf() .i","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":5,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"\nf() {i}","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":5,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"\n@ m","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":3,"last":3,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"\nusing a .b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":9,"level":"error","message":"whitespace is not allowed here"}]}
+{"input":"const x","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":7,"level":"error","message":"expected assignment after `const`"}]}
+{"input":"global const x","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":14,"level":"error","message":"expected assignment after `const`"}]}
+{"input":"(for i=1; println())","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":20,"last":19,"level":"error","message":"Expected `end`"}]}
+{"input":"(try i=1; println())","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":19,"level":"error","message":"try without catch or finally"},{"first":20,"last":19,"level":"error","message":"Expected `end`"}]}
+{"input":"\"$(x,y)\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":3,"last":7,"level":"error","message":"invalid interpolation syntax"}]}
+{"input":"","rule":"statement","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":0,"level":"error","message":"premature end of input"}]}
+{"input":"","rule":"atom","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":0,"level":"error","message":"premature end of input"}]}
+{"input":"a..+b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":4,"last":3,"level":"error","message":"`..` here is interpreted as a binary operator. A space is required if followed by another operator."}]}
+{"input":"a..−b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":4,"last":3,"level":"error","message":"`..` here is interpreted as a binary operator. A space is required if followed by another operator."}]}
+{"input":"@(A)","rule":"all","version":[1,6],"only_first":true,"diagnostics":[{"first":2,"last":4,"level":"warning","message":"parenthesizing macro names is unnecessary"}]}
+{"input":"try finally catch a ; b end","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":13,"last":23,"level":"warning","message":"`catch` after `finally` will execute out of order"}]}
+{"input":"import .  .A","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":10,"level":"warning","message":"space between dots in import path"}]}
+{"input":"import A .==","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":9,"level":"warning","message":"space between dots in import path"}]}
+{"input":"import A.:+","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":10,"last":10,"level":"warning","message":"quoting with `:` is not required here"}]}
+{"input":"import A.:, :","rule":"all","version":[1,6],"only_first":false,"diagnostics":[]}
+{"input":"import A: (..)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[]}
+{"input":"import A.(:+)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":10,"last":13,"level":"warning","message":"parentheses are not required here"}]}
+{"input":"export (x)","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":8,"last":10,"level":"warning","message":"parentheses are not required here"}]}
+{"input":"import :A","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":8,"last":9,"level":"error","message":"expected identifier"}]}
+{"input":"export :x","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":8,"last":9,"level":"error","message":"expected identifier"}]}
+{"input":"public = 4","rule":"all","version":[1,11],"only_first":false,"diagnostics":[{"first":1,"last":6,"level":"warning","message":"using public as an identifier is deprecated"}]}
+{"input":"public[7] = 5","rule":"all","version":[1,11],"only_first":false,"diagnostics":[{"first":1,"last":6,"level":"warning","message":"using public as an identifier is deprecated"}]}
+{"input":"public() = 6","rule":"all","version":[1,11],"only_first":false,"diagnostics":[{"first":1,"last":6,"level":"warning","message":"using public as an identifier is deprecated"}]}
+{"input":"a +% b","rule":"all","version":[1,13],"only_first":false,"diagnostics":[{"first":2,"last":1,"level":"error","message":"wrapping arithmetic operators `+%`, `-%`, and `*%` not supported in Julia version 1.13 < 1.14"}]}
+{"input":"a +% b","rule":"all","version":[1,14],"only_first":true,"diagnostics":[]}
+{"input":"break +","rule":"all","version":[1,13],"only_first":true,"diagnostics":[{"first":6,"last":7,"level":"error","message":"unexpected token after break"}]}
+{"input":"break ()","rule":"all","version":[1,13],"only_first":true,"diagnostics":[{"first":6,"last":7,"level":"error","message":"unexpected token after break"}]}
+{"input":"continue +","rule":"all","version":[1,13],"only_first":true,"diagnostics":[{"first":9,"last":10,"level":"error","message":"unexpected token after continue"}]}
+{"input":"break label","rule":"all","version":[1,13],"only_first":true,"diagnostics":[{"first":1,"last":11,"level":"error","message":"labeled `break` and `continue` not supported in Julia version 1.13 < 1.14"}]}
+{"input":"break +","rule":"all","version":[1,14],"only_first":true,"diagnostics":[{"first":7,"last":7,"level":"error","message":"expected identifier for break label"}]}
+{"input":"continue +","rule":"all","version":[1,14],"only_first":true,"diagnostics":[{"first":10,"last":10,"level":"error","message":"expected identifier for break label"}]}
+{"input":"break f()","rule":"all","version":[1,14],"only_first":true,"diagnostics":[{"first":8,"last":7,"level":"error","message":"expected space after break label"}]}
+{"input":"continue f val","rule":"all","version":[1,14],"only_first":true,"diagnostics":[{"first":11,"last":14,"level":"error","message":"unexpected token after continue"}]}
+{"input":"x = 10.0e1000;","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":13,"level":"error","message":"overflow in floating point literal"}]}
+{"input":"x = 10.0f1000;","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":13,"level":"error","message":"overflow in floating point literal"}]}
+{"input":"x = 10.0e-1000;","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":14,"level":"warning","message":"underflow to zero in floating point literal"}]}
+{"input":"x = 10.0f-1000;","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":5,"last":14,"level":"warning","message":"underflow to zero in floating point literal"}]}
+{"input":"5e-324","rule":"all","version":[1,6],"only_first":false,"diagnostics":[]}
+{"input":"2e-324","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":1,"last":6,"level":"warning","message":"underflow to zero in floating point literal"}]}
+{"input":"x = ''","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":5,"level":"error","message":"empty character literal"}]}
+{"input":"x = 'abc'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":8,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"x = '\\xq'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":7,"level":"error","message":"invalid hex escape sequence"}]}
+{"input":"x = '\\uq'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":7,"level":"error","message":"invalid unicode escape sequence"}]}
+{"input":"x = '\\Uq'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":7,"level":"error","message":"invalid unicode escape sequence"}]}
+{"input":"x = '\\777'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":9,"level":"error","message":"invalid octal escape sequence"}]}
+{"input":"x = '\\k'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":6,"last":7,"level":"error","message":"invalid escape sequence"}]}
+{"input":"'\\","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":2,"level":"error","message":"invalid escape sequence"},{"first":3,"last":2,"level":"error","message":"unterminated character literal"}]}
+{"input":"'\\xff\\xff\\xff\\xff'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":17,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\100\\42'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":8,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\xff\\xff\\xff\\xff\\xff'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":21,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'abcd'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":5,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\uff\\xff'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":9,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\xffa'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":6,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\uffffa'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":8,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\U00002014a'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":12,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"'\\1000'","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":6,"level":"error","message":"character literal contains multiple characters"}]}
+{"input":"x = \"abc\\xq\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":10,"level":"error","message":"invalid hex escape sequence"}]}
+{"input":"x = \"abc\\uq\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":10,"level":"error","message":"invalid unicode escape sequence"}]}
+{"input":"x = \"abc\\Uq\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":10,"level":"error","message":"invalid unicode escape sequence"}]}
+{"input":"x = \"abc\\777\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":12,"level":"error","message":"invalid octal escape sequence"}]}
+{"input":"x = \"abc\\k\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":10,"level":"error","message":"invalid escape sequence"}]}
+{"input":"x = \"abc\\k \\k\"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":9,"last":10,"level":"error","message":"invalid escape sequence"},{"first":12,"last":13,"level":"error","message":"invalid escape sequence"}]}
+{"input":"\"$x෴  \"","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":4,"last":6,"level":"error","message":"interpolated variable ends with invalid character; use `$(...)` instead"}]}
+{"input":"a­b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":3,"level":"error","message":"invisible character '\\uad'"}]}
+{"input":"a​b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u200b'"}]}
+{"input":"a‌b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u200c'"}]}
+{"input":"a‍b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u200d'"}]}
+{"input":"a‎b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u200e'"}]}
+{"input":"a‏b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u200f'"}]}
+{"input":"a⁠b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u2060'"}]}
+{"input":"a⁡b","rule":"all","version":[1,6],"only_first":false,"diagnostics":[{"first":2,"last":4,"level":"error","message":"invisible character '\\u2061'"}]}
