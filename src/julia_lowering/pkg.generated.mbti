@@ -32,6 +32,25 @@ pub fn value_from_jexpr(@julia_syntax.JExpr) -> @expr.Value
 // Types and methods
 type BigUInt
 
+pub(all) struct BindingInfo {
+  id : Int32
+  name : String
+  mut kind : String
+  mut is_internal : Bool
+  mut is_ssa : Bool
+  mut is_read : Bool
+  mut is_called : Bool
+  mut is_assigned : Bool
+  mut is_assigned_once : Bool
+  mut is_captured : Bool
+  mut is_always_defined : Bool
+}
+
+pub(all) struct Bindings {
+  info : Array[BindingInfo]
+}
+pub fn Bindings::new() -> Self
+
 type DeclarationScope
 
 pub struct FinallyAction {
@@ -64,6 +83,11 @@ pub(all) struct LinearStatement {
 
 pub struct LoweringContext {
   module_name : String
+  bindings : Bindings
+  slot_binding_ids : Map[Int32, Int32]
+  binding_slot_ids : Map[Int32, Int32]
+  predeclared_binding_ids : Map[String, Int32]
+  pending_source_assignments : Map[String, Int32]
   slots : Array[String]
   slot_ids : Map[String, Int32]
   slot_always_defined : Map[Int32, Bool]
@@ -177,6 +201,7 @@ pub(all) struct SyntaxTree {
   value : String?
   children : Array[SyntaxTree]?
   code_info : LinearIR?
+  binding_id : Int32
 }
 pub fn SyntaxTree::children(Self) -> Array[Self]
 pub fn SyntaxTree::code_info(LinearIR) -> Self

@@ -11,12 +11,31 @@ pub(all) struct SyntaxTree {
   value : String?
   children : Array[SyntaxTree]?
   code_info : LinearIR?
+  // 仅 head == "slot"：指向创建该节点的 BindingId；0 表示旧节点尚未关联。
+  binding_id : Int32
 }
 
 ///|
 pub fn SyntaxTree::leaf(head : String, value~ : String = "") -> SyntaxTree {
   let optional_value = if value.is_empty() { None } else { Some(value) }
-  { head, value: optional_value, children: None, code_info: None, }
+  {
+    head,
+    value: optional_value,
+    children: None,
+    code_info: None,
+    binding_id: 0,
+  }
+}
+
+///|
+fn SyntaxTree::slot_leaf(value : String, binding_id : Int32) -> SyntaxTree {
+  {
+    head: "slot",
+    value: Some(value),
+    children: None,
+    code_info: None,
+    binding_id,
+  }
 }
 
 ///|
@@ -24,7 +43,13 @@ pub fn SyntaxTree::node(
   head : String,
   children : Array[SyntaxTree],
 ) -> SyntaxTree {
-  { head, value: None, children: Some(children), code_info: None, }
+  {
+    head,
+    value: None,
+    children: Some(children),
+    code_info: None,
+    binding_id: 0,
+  }
 }
 
 ///|
@@ -33,12 +58,24 @@ pub fn SyntaxTree::labeled_node(
   value : String,
   children : Array[SyntaxTree],
 ) -> SyntaxTree {
-  { head, value: Some(value), children: Some(children), code_info: None, }
+  {
+    head,
+    value: Some(value),
+    children: Some(children),
+    code_info: None,
+    binding_id: 0,
+  }
 }
 
 ///|
 pub fn SyntaxTree::code_info(ir : LinearIR) -> SyntaxTree {
-  { head: "code_info", value: None, children: None, code_info: Some(ir), }
+  {
+    head: "code_info",
+    value: None,
+    children: None,
+    code_info: Some(ir),
+    binding_id: 0,
+  }
 }
 
 ///|
@@ -49,6 +86,7 @@ pub fn SyntaxTree::opaque_code_info(ir : LinearIR) -> SyntaxTree {
     value: None,
     children: None,
     code_info: Some(ir),
+    binding_id: 0,
   }
 }
 

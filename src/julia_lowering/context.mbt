@@ -19,6 +19,14 @@ pub struct FinallyFrame {
 /// let 硬作用域；后续 scope/binding analysis 会补充捕获与 single-assign 信息。
 pub struct LoweringContext {
   module_name : String
+  bindings : Bindings
+  // slot 创建顺序中的原始 ID 与 BindingId 一一对应；当前两者数值相同，
+  // 但语义分离，后续作用域预声明可以先分配 BindingId 再创建 slot。
+  slot_binding_ids : Map[Int32, Int32]
+  binding_slot_ids : Map[Int32, Int32]
+  predeclared_binding_ids : Map[String, Int32]
+  // 隐式局部在作用域分析时尚未建 slot；首次非 fresh 声明时补记赋值。
+  pending_source_assignments : Map[String, Int32]
   slots : Array[String]
   slot_ids : Map[String, Int32]
   slot_always_defined : Map[Int32, Bool]
@@ -123,6 +131,11 @@ pub fn LoweringContext::new(
 ) -> LoweringContext {
   {
     module_name,
+    bindings: Bindings::new(),
+    slot_binding_ids: Map([]),
+    binding_slot_ids: Map([]),
+    predeclared_binding_ids: Map([]),
+    pending_source_assignments: Map([]),
     slots: [],
     slot_ids: Map([]),
     slot_always_defined: Map([]),
@@ -238,6 +251,13 @@ fn LoweringContext::declare_slot(
         }
         if argument {
           self.slot_argument.set(id, true)
+          match self.binding_info_for_slot(id) {
+            Some(binding) => {
+              binding.kind = "argument"
+              binding.is_always_defined = true
+            }
+            None => ()
+          }
           if !self.slot_argument_order.contains(id) {
             self.slot_argument_order.push(id)
           }
@@ -255,6 +275,46 @@ fn LoweringContext::declare_slot(
   self.slots.push(name)
   let id = self.slots.length()
   self.slot_ids.set(name, id)
+  let binding_id = if !fresh {
+    match self.predeclared_binding_ids.get(name) {
+      Some(binding_id) => binding_id
+      None =>
+        self.bindings.add(
+          name,
+          if argument {
+            "argument"
+          } else {
+            "local"
+          },
+          is_internal=internal,
+          is_always_defined=always_defined || argument,
+        )
+    }
+  } else {
+    self.bindings.add(
+      name,
+      if argument {
+        "argument"
+      } else {
+        "local"
+      },
+      is_internal=internal,
+      is_always_defined=always_defined || argument,
+    )
+  }
+  self.slot_binding_ids.set(id, binding_id)
+  self.binding_slot_ids.set(binding_id, id)
+  if !fresh {
+    match self.pending_source_assignments.get(name) {
+      Some(count) => {
+        for _ in 0..<count {
+          self.bindings.add_assign(binding_id)
+        }
+        ignore(self.pending_source_assignments.remove(name))
+      }
+      None => ()
+    }
+  }
   if always_defined || argument {
     self.slot_always_defined.set(id, true)
   }
@@ -293,6 +353,64 @@ fn LoweringContext::lookup_slot(
   name : String,
 ) -> Int32? {
   self.slot_ids.get(name)
+}
+
+///|
+fn LoweringContext::binding_id_for_slot(
+  self : LoweringContext,
+  id : Int32,
+) -> Int32 {
+  self.slot_binding_ids.get(id).unwrap_or(id)
+}
+
+///|
+fn LoweringContext::binding_info_for_slot(
+  self : LoweringContext,
+  id : Int32,
+) -> BindingInfo? {
+  self.bindings.get(self.binding_id_for_slot(id))
+}
+
+///|
+fn LoweringContext::predeclare_binding(
+  self : LoweringContext,
+  name : String,
+) -> Int32 {
+  match self.predeclared_binding_ids.get(name) {
+    Some(id) => id
+    None => {
+      let id = self.bindings.add(name, "local")
+      self.predeclared_binding_ids.set(name, id)
+      id
+    }
+  }
+}
+
+///|
+/// 为尚未创建 slot 的 BindingId 生成入口 newvar 引用。
+fn LoweringContext::newvar_ref_for_binding(
+  self : LoweringContext,
+  name : String,
+) -> SyntaxTree {
+  match self.lookup_slot(name) {
+    Some(id) => self.slot_ref(name, id)
+    None => {
+      let binding_id = self.predeclare_binding(name)
+      SyntaxTree::slot_leaf("0/" + name, binding_id)
+    }
+  }
+}
+
+///|
+fn LoweringContext::binding_info_for_node(
+  self : LoweringContext,
+  node : SyntaxTree,
+) -> BindingInfo? {
+  if node.binding_id != 0 {
+    self.bindings.get(node.binding_id)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -507,7 +625,24 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
     if is_nospecialize {
       flags.push("nospecialize")
     }
-    let assignments = self.slot_assignment_count.get(old_id).unwrap_or(0)
+    let runtime_assignments = self.slot_assignment_count
+      .get(old_id)
+      .unwrap_or(0)
+    let source_binding = self.binding_info_for_slot(old_id)
+    let source_assignments = match source_binding {
+      Some(binding) if binding.is_assigned =>
+        if binding.is_assigned_once {
+          1
+        } else {
+          2
+        }
+      _ => 0
+    }
+    let assignments = if source_assignments > 0 {
+      source_assignments
+    } else {
+      runtime_assignments
+    }
     let is_remapped_argument = self.slot_is_remapped_argument
       .get(old_id)
       .unwrap_or(false)
@@ -528,13 +663,7 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
     let is_argument_slot = self.slot_argument.get(old_id).unwrap_or(false) &&
       !is_remapped_argument
     let has_remapped_binding = self.slot_remap_origin.values().contains(old_id)
-    let source_name = name.to_string()
-    let static_assignments = self.static_assignment_counts
-      .get(source_name)
-      .unwrap_or(0)
-    let assigned_once_argument = has_remapped_binding &&
-      assignments == 1 &&
-      (!is_argument_slot || static_assignments <= 1)
+    let assigned_once_argument = has_remapped_binding && assignments == 1
     if !is_internal &&
       assignments == 1 &&
       (!is_argument_slot || assigned_once_argument) {
@@ -694,7 +823,10 @@ fn LoweringContext::slot_ref(
     Some(mapped) => mapped
     None => id
   }
-  SyntaxTree::leaf("slot", value=display_id.to_string() + "/" + name)
+  SyntaxTree::slot_leaf(
+    display_id.to_string() + "/" + name,
+    self.binding_id_for_slot(id),
+  )
 }
 
 ///|

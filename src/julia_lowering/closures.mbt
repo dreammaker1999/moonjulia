@@ -1578,7 +1578,10 @@ fn rewrite_slot_reference(
     let prefix = old_id.to_string() + "/"
     if value.has_prefix(prefix) {
       let name = value[prefix.length():].to_owned()
-      return SyntaxTree::leaf("slot", value=new_id.to_string() + "/" + name)
+      return SyntaxTree::slot_leaf(
+        new_id.to_string() + "/" + name,
+        tree.binding_id,
+      )
     }
   }
   match tree.children {

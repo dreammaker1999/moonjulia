@@ -1543,8 +1543,14 @@ fn compile_single_method(
   let static_assigned_names : Array[String] = []
   collect_static_assignment_names(body, static_assigned_names)
   for name in static_assigned_names {
-    let count = child_ctx.static_assignment_counts.get(name).unwrap_or(0)
-    child_ctx.static_assignment_counts.set(name, count + 1)
+    match child_ctx.lookup_slot(name) {
+      Some(id) =>
+        child_ctx.bindings.add_assign(child_ctx.binding_id_for_slot(id))
+      None => {
+        let count = child_ctx.pending_source_assignments.get(name).unwrap_or(0)
+        child_ctx.pending_source_assignments.set(name, count + 1)
+      }
+    }
   }
   for name in child_ctx.locally_assigned_names {
     if child_ctx.implicit_assignment_names.contains(name) {
@@ -1752,6 +1758,7 @@ fn compile_single_method(
   }
   child_ir.slot_header = child_ctx.slot_header()
   finalize_labels(child_ir, ctx=Some(child_ctx))
+  filter_unnecessary_newvars(child_ir, child_ctx)
   if opaque_body {
     return Some(SyntaxTree::opaque_code_info(child_ir))
   }

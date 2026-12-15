@@ -33,6 +33,7 @@ pub fn lower_expr_with_source_info(
   // 先确定 slot 显示编号，再由 finalize_labels 重写 IR 中的 slot 引用。
   ir.slot_header = ctx.slot_header()
   finalize_labels(ir, ctx=Some(ctx))
+  filter_unnecessary_newvars(ir, ctx)
   ir
 }
 
@@ -404,6 +405,100 @@ fn collect_local_names(value : @expr.Value, names : Array[String]) -> Unit {
 }
 
 ///|
+/// linear_ir.jl `_remove_vars_with_isdefined_check!`。
+fn remove_vars_with_isdefined_check(
+  vars : Map[Int32, Bool],
+  tree : SyntaxTree,
+) -> Unit {
+  if tree.head == "isdefined" {
+    match tree.children().get(0) {
+      Some(child) if child.head == "slot" =>
+        ignore(vars.remove(child.binding_id))
+      _ => ()
+    }
+    return
+  }
+  if tree.value is Some(_) && tree.children.is_none() {
+    return
+  }
+  for child in tree.children() {
+    remove_vars_with_isdefined_check(vars, child)
+  }
+}
+
+///|
+/// linear_ir.jl `unnecessary_newvar_ids`：返回在首个分支前已赋值、
+/// 且未被捕获的 newvar 绑定集合。
+fn unnecessary_newvar_ids(
+  ctx : LoweringContext,
+  statements : Array[SyntaxTree],
+) -> Set[Int32] {
+  let vars : Map[Int32, Bool] = Map([])
+  let assigned_before_branch : Set[Int32] = Set::new()
+  for statement in statements {
+    remove_vars_with_isdefined_check(vars, statement)
+    match statement.head {
+      "newvar" =>
+        match statement.children().get(0) {
+          Some(child) if child.head == "slot" => {
+            let id = child.binding_id
+            let captured = match ctx.bindings.get(id) {
+              Some(binding) => binding.is_captured
+              None => ctx.captured_indices.contains(child.value.unwrap_or(""))
+            }
+            if !captured {
+              vars.set(id, true)
+            }
+          }
+          _ => ()
+        }
+      "goto" | "gotoifnot" => vars.clear()
+      "=" => {
+        let children = statement.children()
+        match children.get(0) {
+          Some(lhs) if lhs.head == "slot" => {
+            let id = lhs.binding_id
+            if vars.contains(id) {
+              ignore(vars.remove(id))
+              assigned_before_branch.add(id)
+            }
+          }
+          _ => ()
+        }
+        match children.get(1) {
+          Some(rhs) if rhs.head == "enter" => vars.clear()
+          _ => ()
+        }
+      }
+      _ => ()
+    }
+  }
+  assigned_before_branch
+}
+
+///|
+/// linear_ir.jl `compile_body` 末尾的 newvar 过滤。
+fn filter_unnecessary_newvars(ir : LinearIR, ctx : LoweringContext) -> Unit {
+  let unnecessary = unnecessary_newvar_ids(ctx, ir.statements)
+  if unnecessary.is_empty() {
+    return
+  }
+  let kept : Array[SyntaxTree] = []
+  for statement in ir.statements {
+    let is_newvar = statement.head == "newvar"
+    let is_unnecessary = match statement.children().get(0) {
+      Some(child) => unnecessary.contains(child.binding_id)
+      None => false
+    }
+    let remove = is_newvar && is_unnecessary
+    if !remove {
+      kept.push(statement)
+    }
+  }
+  ir.statements = kept
+}
+
+///|
 /// `ssa_def` 是最终编号前的内部包装：value 保存编译器分配的 SSA id，
 /// child 是实际语句。finalize 时按真实指令行建立 id → %n 映射。
 fn emit_tmp(
@@ -688,12 +783,20 @@ fn remap_ssa_ids(
       Some(c) =>
         match c.slot_display_ids.get(old_id) {
           Some(id) => id
-          None => old_id
+          None =>
+            match c.binding_slot_ids.get(tree.binding_id) {
+              Some(slot_id) =>
+                match c.slot_display_ids.get(slot_id) {
+                  Some(id) => id
+                  None => old_id
+                }
+              None => old_id
+            }
         }
       None => old_id
     }
     let name = if parts.length() > 1 { "/" + parts[1].to_owned() } else { "" }
-    return SyntaxTree::leaf("slot", value=new_id.to_string() + name)
+    return SyntaxTree::slot_leaf(new_id.to_string() + name, tree.binding_id)
   }
   if tree.head == "ssavalue" {
     let old = @string.parse_int(tree.value.unwrap_or("")) catch { _ => 0 }
@@ -734,6 +837,7 @@ fn remap_ssa_ids(
               value: tree.value,
               children: None,
               code_info: Some(nested_ir),
+              binding_id: 0,
             }
           }
         None => tree
@@ -1811,9 +1915,15 @@ fn call_arg_is_const_read(
     None => ""
   }
   let id = ctx.slot_ids.get(name).unwrap_or(slot_id_of(value))
-  let assignments = ctx.static_assignment_counts
-    .get(name)
-    .unwrap_or(ctx.slot_assignment_count.get(id).unwrap_or(0))
+  let assignments = match ctx.binding_info_for_node(value) {
+    Some(binding) if binding.is_assigned =>
+      if binding.is_assigned_once {
+        1
+      } else {
+        2
+      }
+    _ => ctx.slot_assignment_count.get(id).unwrap_or(0)
+  }
   let is_remapped = ctx.slot_is_remapped_argument.get(id).unwrap_or(false)
   let is_parameter = ctx.slot_argument.get(id).unwrap_or(false) && !is_remapped
   if is_remapped || (!is_parameter && assignments > 1) {
