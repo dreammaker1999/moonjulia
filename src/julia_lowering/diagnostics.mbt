@@ -1141,9 +1141,10 @@ fn validate_syntax_forms(
         validate_syntax_children(value, diagnostics, scope, h)
       }
     @expr.Value::Expr(head="comparison", args=items) if items.length() >= 5 &&
-      items[1] is @expr.Value::Sym("<") &&
-      items[3] is @expr.Value::Sym("<") &&
-      items[0] is @expr.Value::Expr(head="where", ..) =>
+      (items[1] is @expr.Value::Sym("<") || items[1] is @expr.Value::Sym("<:")) &&
+      (items[3] is @expr.Value::Sym("<") || items[3] is @expr.Value::Sym("<:")) &&
+      !(items[1] is @expr.Value::Sym("<:") && items[3] is @expr.Value::Sym("<:")) &&
+      parent_head == "where" =>
       push_syntax_diag(
         diagnostics,
         "syntax: expected `lb <: type_name <: ub` or `ub >: type_name >: lb`",
@@ -3018,6 +3019,18 @@ fn validate_function_name_syntax(
     return true
   }
   match function_signature_callee(sig) {
+    @expr.Value::Expr(head="ref", args=[_]) => {
+      // `function f[]()` lowers to `(ref f)` with no index child: an empty
+      // index list is not a valid function name in a definition signature.
+      push_syntax_diag(
+        diagnostics,
+        "syntax: invalid function name",
+        scope.line,
+        "invalid_function_name",
+        "",
+      )
+      return true
+    }
     @expr.Value::Expr(head=".", args=dot_args) => {
       // `function A.f()` 是合法的外部模块方法定义；只有运算符点形式
       // `function (.+)(...)`（点节点只有运算符名一个 child）才非法。
@@ -6223,6 +6236,18 @@ fn diagnostic_range(
         end_ += 1
       }
       return Some((start, end_))
+    }
+    "invalid_function_name" => {
+      // `function f[]()`: Julia underlines the name together with the
+      // (empty) index list, i.e. `f[]`, not just the brackets.
+      let fn_pos = find_word(chars, "function", 0)
+      let open = find_char(chars, '[', fn_pos)
+      if open > 0 {
+        let close = find_char(chars, ']', open + 1)
+        if close >= 0 {
+          return Some((open - 1, close))
+        }
+      }
     }
     "label_name" => {
       let at = find_char(chars, '@', 0)

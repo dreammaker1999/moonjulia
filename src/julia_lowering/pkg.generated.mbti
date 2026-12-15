@@ -15,9 +15,11 @@ pub fn lower_expr_with_source(@expr.Value, String) -> LinearIR
 
 pub fn parse_source_value(String, filename? : String, first_line? : Int32, version? : (Int32, Int32)) -> @expr.Value?
 
-pub fn print_ir(LinearIR, module_name? : String) -> String
+pub fn print_ir(LinearIR, module_name? : String, method_filter? : String) -> String
 
 pub fn render_lowering_diagnostic(LoweringDiagnostic, String) -> String
+
+pub fn reset_lowering_counters() -> Unit
 
 pub fn validate_lowering(@expr.Value) -> Array[LoweringDiagnostic]
 

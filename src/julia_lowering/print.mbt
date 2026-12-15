@@ -1,7 +1,70 @@
 ///|
 /// 以 JuliaLowering `print_ir` 的紧凑格式输出 toplevel thunk。
-pub fn print_ir(ir : LinearIR, module_name~ : String = "TestMod") -> String {
-  print_ir_indented(ir, module_name, "")
+/// `method_filter` 非空时只打印名字匹配的 define_method 的 lambda。
+pub fn print_ir(
+  ir : LinearIR,
+  module_name~ : String = "TestMod",
+  method_filter~ : String = "",
+) -> String {
+  let selected = if method_filter.is_empty() {
+    None
+  } else {
+    find_method_lambda(ir, method_filter)
+  }
+  match selected {
+    Some(nested) => print_ir_indented(nested, module_name, "")
+    None => print_ir_indented(ir, module_name, "")
+  }
+}
+
+///|
+/// Port of JuliaLowering `_find_method_lambda`: scan thunk statements for
+/// `define_method` whose signature `svec` first argument (the self type)
+/// mentions `name`, dereferencing SSA values through `ssa_assign` nodes.
+fn find_method_lambda(ir : LinearIR, name : String) -> LinearIR? {
+  for statement in ir.statements {
+    if statement.head != "define_method" {
+      continue
+    }
+    let children = statement.children()
+    // [fname, sig, code] after lowering; Julia has [mod, fname, sig, lam].
+    if children.length() != 3 {
+      continue
+    }
+    let sig = deref_ssa(ir, children[1])
+    let sig_children = sig.children()
+    if sig.head != "call" || sig_children.length() < 2 {
+      continue
+    }
+    let arg_types = deref_ssa(ir, sig_children[1])
+    let arg_children = arg_types.children()
+    if arg_types.head != "call" || arg_children.length() < 2 {
+      continue
+    }
+    let self_type = deref_ssa(ir, arg_children[1])
+    let text = print_atom(self_type, "TestMod")
+    if text.contains(name) {
+      match children[2].code_info {
+        Some(nested) => return Some(nested)
+        None => ()
+      }
+    }
+  }
+  None
+}
+
+///|
+/// JuliaLowering's linear IR numbers statements from 1; `%N` refers directly
+/// to statement N (there is no explicit assignment wrapper).
+fn deref_ssa(ir : LinearIR, tree : SyntaxTree) -> SyntaxTree {
+  if tree.head != "ssavalue" {
+    return tree
+  }
+  let id = @string.parse_int(tree.value.unwrap_or("")) catch { _ => 0 }
+  if id <= 0 || id > ir.statements.length() {
+    return tree
+  }
+  deref_ssa(ir, ir.statements[id - 1])
 }
 
 ///|

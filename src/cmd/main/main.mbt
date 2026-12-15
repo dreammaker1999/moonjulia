@@ -25,6 +25,78 @@ fn json_escape_for_cli(text : String) -> String {
 }
 
 ///|
+fn decode_b64_field(field : StringView) -> String {
+  let bytes = @base64.decode(field) catch { _ => b"" }
+  @utf8.decode_lossy(bytes)
+}
+
+///|
+/// Last meaningful source expression; keeps a nested toplevel wrapper so
+/// lowering can distinguish `a` from `a;`.
+fn last_source_expr(value : @expr.Value) -> @expr.Value {
+  match value {
+    @expr.Value::Expr(head="toplevel", args~) => {
+      let mut result = @expr.Value::Nothing
+      for arg in args {
+        match arg {
+          @expr.Value::Line(..) => ()
+          _ => result = arg
+        }
+      }
+      match result {
+        @expr.Value::Expr(head="toplevel", ..) => value
+        _ => result
+      }
+    }
+    other => other
+  }
+}
+
+///|
+fn validation_statements(value : @expr.Value) -> Array[@expr.Value] {
+  match value {
+    @expr.Value::Expr(head="toplevel", args=children) =>
+      children.filter(fn(child) {
+        match child {
+          @expr.Value::Line(..) => false
+          @expr.Value::Expr(head="error", ..) => false
+          _ => true
+        }
+      })
+    _ => []
+  }
+}
+
+///|
+/// Multi-line definitions may leave a trailing parser error node; validate
+/// the full statement sequence when needed instead of only the last node.
+fn preferred_validation_expr(
+  value : @expr.Value,
+  expr : @expr.Value,
+) -> @expr.Value {
+  match value {
+    @expr.Value::Expr(head="toplevel", args=children) => {
+      let meaningful = children.filter(fn(child) {
+        match child {
+          @expr.Value::Line(..) => false
+          @expr.Value::Expr(head="error", ..) => false
+          _ => true
+        }
+      })
+      let has_error = children.any(fn(child) {
+        child is @expr.Value::Expr(head="error", ..)
+      })
+      if meaningful.length() > 1 || (has_error && meaningful.length() > 0) {
+        @expr.Value::Expr(head="toplevel", args=children)
+      } else {
+        expr
+      }
+    }
+    _ => expr
+  }
+}
+
+///|
 fn main {
   let args = @env.args()
   if args.length() < 2 {
@@ -45,6 +117,7 @@ fn main {
       args[i] == "token-cases" ||
       args[i] == "diag-cases" ||
       args[i] == "expr-cases" ||
+      args[i] == "lower-ir" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
       args[i] == "bench" ||
@@ -243,6 +316,62 @@ fn main {
         let source = stream.text_bytes()
         println(@jl.syntax_node_to_expr(tree, source).to_json())
       }
+    "lower-ir" => {
+      // Batch lowering baseline: one recorded TSV case per line (see
+      // tools/record_lowering_cases.jl). Emits one base64 IR/status per line,
+      // in the same order, so the Python runner can diff without splitting.
+      let mut current_case_file = ""
+      for line in text.split("\n") {
+        if line.trim().is_empty() {
+          continue
+        }
+        let fields = line.split("\t").to_array()
+        if fields.length() < 8 {
+          println(@base64.encode(@utf8.encode("BAD_TSV")))
+          continue
+        }
+        if fields[0] != current_case_file {
+          current_case_file = fields[0].to_string()
+          @julia_lowering.reset_lowering_counters()
+        }
+        let input = decode_b64_field(fields[6])
+        let preamble = decode_b64_field(fields[5])
+        match @julia_lowering.parse_source_value(input, version~) {
+          None => println(@base64.encode(@utf8.encode("PARSE_ERROR")))
+          Some(value) => {
+            let static_macros = @julia_lowering.StaticMacroEnvironment::new()
+            if !preamble.is_empty() {
+              match @julia_lowering.parse_source_value(preamble, version~) {
+                Some(pre) => static_macros.collect_preamble(pre)
+                None => ()
+              }
+            }
+            let value = static_macros.expand(value)
+            let statement = last_source_expr(value)
+            let validation_expr = preferred_validation_expr(value, statement)
+            let mut diags = @julia_lowering.validate_lowering(validation_expr)
+            if diags.is_empty() {
+              for child in validation_statements(value) {
+                let nested = @julia_lowering.validate_lowering(child)
+                if !nested.is_empty() {
+                  diags = nested
+                  break
+                }
+              }
+            }
+            let rendered = if diags.is_empty() {
+              @julia_lowering.print_ir(
+                @julia_lowering.lower_expr_with_source(statement, input),
+                method_filter=decode_b64_field(fields[3]),
+              )
+            } else {
+              @julia_lowering.render_lowering_diagnostic(diags[0], input)
+            }
+            println(@base64.encode(@utf8.encode(rendered)))
+          }
+        }
+      }
+    }
     "norm-cases" =>
       for line in text.split("\n") {
         if line.trim().is_empty() {
