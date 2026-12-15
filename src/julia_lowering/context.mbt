@@ -126,6 +126,9 @@ pub struct LoweringContext {
   // toplevel/方法所在 IR；实例化仍保留在当前方法体。
   mut generator_lift_ctx : LoweringContext?
   mut generator_lift_ir : LinearIR?
+  // toplevel 循环中的 closure 类型/方法定义提升到首次迭代之前；
+  // 实例创建和调用仍写入当前循环 IR。
+  mut loop_definition_ir : LinearIR?
   // 当前 generator 方法可引用的外层迭代变量；更深层闭包据此建捕获字段。
   mut generator_outer_names : Array[String]
   // 生成器捕获字段在方法参数中的槽 id，供 argmap 标记为已读取。
@@ -230,6 +233,7 @@ pub fn LoweringContext::new(
     forward_function_names: [],
     generator_lift_ctx: None,
     generator_lift_ir: None,
+    loop_definition_ir: None,
     generator_outer_names: [],
     generator_capture_slot_ids: Map([]),
     typed_comprehension_stack: [],

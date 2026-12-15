@@ -349,6 +349,15 @@ fn compile_for_one(
   let exit_label = ctx.fresh_label()
   let initial_exit_label = ctx.fresh_label()
   let body_label = ctx.fresh_label()
+  // desugaring 为循环体再建一个 loop-cont symbolicblock；当前直接使用
+  // body_label 作为 continue 目标，但 label 分配顺序必须保留。
+  let _continue_block_label = ctx.fresh_label()
+  let lift_start = ir.statements.length()
+  let lifted_definitions = LinearIR::new()
+  let previous_lift_ir = ctx.loop_definition_ir
+  if !ctx.in_function_method && previous_lift_ir is None {
+    ctx.loop_definition_ir = Some(lifted_definitions)
+  }
   ir.statements.push(
     SyntaxTree::labeled_node("label", top_label.to_string(), []),
   )
@@ -439,6 +448,16 @@ fn compile_for_one(
   ctx.leave_loop_group()
   ignore(ctx.continue_labels.pop())
   ignore(ctx.break_labels.pop())
+  if previous_lift_ir is None {
+    ctx.loop_definition_ir = previous_lift_ir
+    if !lifted_definitions.statements.is_empty() {
+      let mut index = 0
+      for statement in lifted_definitions.statements {
+        ir.statements.insert(lift_start + index, statement)
+        index += 1
+      }
+    }
+  }
   if emit_result {
     loop_result = Some(ctx.new_named_internal_slot(""))
     loop_value = Some(ctx.new_named_internal_slot(""))

@@ -4002,7 +4002,7 @@ fn unknown_macro_diagnostic(
     target_kind = "macro_not_found_dollar"
     cause = "syntax: `$` expression outside string or quote"
   } else if qualified && root == "A" && !scope.known_module_roots.contains("A") {
-                                                                                          cause = "UndefVarError: `A` not defined in `Main.TestMod`\nSuggestion: check for spelling errors or missing imports."
+    cause = "UndefVarError: `A` not defined in `Main.TestMod`\nSuggestion: check for spelling errors or missing imports."
   } else if !qualified && !base_or_core_macro_name(final_name) {
     cause = "UndefVarError: `" +
       final_name +

@@ -554,7 +554,10 @@ fn compile_closure_instance(
       None => ir
     }
   } else {
-    ir
+    match ctx.loop_definition_ir {
+      Some(lifted_ir) => lifted_ir
+      None => ir
+    }
   }
   let closure_param_syms : Array[SyntaxTree] = []
   for sp in captured_sparams {
@@ -589,6 +592,9 @@ fn compile_closure_instance(
     ),
   )
   definition_ir.statements.push(SyntaxTree::leaf("latestworld"))
+  if ctx.loop_definition_ir is Some(_) {
+    ir.statements.push(SyntaxTree::leaf("latestworld"))
+  }
   let type_ref = SyntaxTree::leaf("globalref", value=type_name)
   let type_ssa = emit_tmp(ctx, ir, type_ref)
   let mut closure_type = type_ssa

@@ -1605,6 +1605,9 @@ fn compile_expr(
         macro_args, "@doc",
       ) => compile_doc_macro(macro_args, ctx, ir, needs_value, in_tail_pos)
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
+        macro_args, "@enum",
+      ) => compile_enum_macro(macro_args, ctx, ir, needs_value, in_tail_pos)
+    @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
         macro_args, "@eval",
       ) => compile_at_eval(macro_args, ctx, ir, needs_value, in_tail_pos)
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
@@ -4714,7 +4717,11 @@ fn compile_at_eval(
     let node = compile_value(expression, ctx, ir, true, false).unwrap_or(
       SyntaxTree::leaf("nothing"),
     )
-    let arg = if node.head == "globalref" || node.head == "slot" {
+    let arg = if node.head == "slot" &&
+      !ctx.active_loop_groups.is_empty() &&
+      ctx.slot_always_defined(node) {
+      node
+    } else if node.head == "globalref" || node.head == "slot" {
       emit_tmp(ctx, ir, node)
     } else if is_valid_body_argument(ctx, node) {
       node
@@ -4774,7 +4781,13 @@ fn compile_at_eval(
   ])
   ir.statements.push(SyntaxTree::node("=", [eval_result, hook]))
   ctx.mark_slot_defined(eval_result_id)
-  ir.statements.push(SyntaxTree::leaf("latestworld"))
+  if !ctx.in_function_method {
+    ir.statements.push(SyntaxTree::leaf("latestworld"))
+  }
+  if !needs_value && !in_tail_pos {
+    // _at_eval_code 的 block 最后一个表达式是 eval_result。
+    ignore(emit_tmp(ctx, ir, eval_result))
+  }
   if in_tail_pos {
     emit_return_value(ctx, ir, eval_result)
     None
@@ -4783,6 +4796,415 @@ fn compile_at_eval(
   } else {
     None
   }
+}
+
+///|
+struct EnumDictEntry {
+  value : Int32
+  name : String
+}
+
+///|
+struct EnumDictTable {
+  mut size : Int32
+  mut count : Int32
+  mut slots : Array[EnumDictEntry?]
+}
+
+///|
+fn enum_hash(value : Int32) -> UInt64 {
+  let seed = 0xbdd89aa982704029UL
+  let mut mixed = 3UL * seed - value.to_int64().to_uint64()
+  mixed = mixed ^ (mixed >> 32)
+  mixed = mixed * 0x63652a4cd374b267UL
+  mixed = mixed ^ (mixed >> 33)
+  mixed
+}
+
+///|
+fn enum_table_size(value : Int32) -> Int32 {
+  let mut size = 16
+  while size < value {
+    size *= 2
+  }
+  size
+}
+
+///|
+fn enum_dict_rehash(
+  old : Array[EnumDictEntry?],
+  new_size : Int32,
+) -> Array[EnumDictEntry?] {
+  let slots : Array[EnumDictEntry?] = []
+  for _ in 0..<new_size {
+    slots.push(None)
+  }
+  for entry in old {
+    match entry {
+      Some(item) => {
+        let mut index = (enum_hash(item.value).to_int() & (new_size - 1)) + 1
+        while slots[index - 1] is Some(_) {
+          index = (index & (new_size - 1)) + 1
+        }
+        slots[index - 1] = Some(item)
+      }
+      None => ()
+    }
+  }
+  slots
+}
+
+///|
+fn enum_dict_insert(table : EnumDictTable, item : EnumDictEntry) -> Unit {
+  if table.size == 0 {
+    table.size = 4
+    table.slots = enum_dict_rehash([], 4)
+  }
+  let mut index = (enum_hash(item.value).to_int() & (table.size - 1)) + 1
+  while table.slots[index - 1] is Some(_) {
+    index = (index & (table.size - 1)) + 1
+  }
+  table.slots[index - 1] = Some(item)
+  table.count += 1
+  if table.count * 3 > table.size * 2 {
+    let new_size = enum_table_size(
+      if table.count > 64000 {
+        table.count * 2
+      } else {
+        table.count * 4
+      },
+    )
+    table.slots = enum_dict_rehash(table.slots, new_size)
+    table.size = new_size
+  }
+}
+
+///|
+fn enum_value_name(value : @expr.Value) -> String? {
+  match value {
+    @expr.Value::Sym(name) => Some(name)
+    @expr.Value::Expr(head="::", args=[inner, _]) => enum_value_name(inner)
+    _ => None
+  }
+}
+
+///|
+fn enum_integer_value(value : @expr.Value) -> Int32? {
+  match value {
+    @expr.Value::Int64(i) => Some(i.to_int())
+    @expr.Value::Int32(i) => Some(i)
+    @expr.Value::Int16(i) => Some(i.to_int())
+    @expr.Value::Int8(i) => Some(i.to_int())
+    @expr.Value::UInt8(i) => Some(i.to_int())
+    @expr.Value::UInt16(i) => Some(i.to_int())
+    _ => None
+  }
+}
+
+///|
+fn enum_template_value(text : String) -> SyntaxTree {
+  SyntaxTree::leaf("value", value=text)
+}
+
+///|
+fn enum_template_symbol(name : String) -> SyntaxTree {
+  SyntaxTree::node("quote", [enum_template_value(name)])
+}
+
+///|
+fn enum_template_call(name : String, args : Array[SyntaxTree]) -> SyntaxTree {
+  let children : Array[SyntaxTree] = if name.is_empty() {
+    args
+  } else {
+    [enum_template_value(name), ..args]
+  }
+  SyntaxTree::node("call", children)
+}
+
+///|
+fn enum_template_dot(module_name : String, field : String) -> SyntaxTree {
+  SyntaxTree::node(".", [
+    enum_template_value(module_name),
+    SyntaxTree::node("inert", [enum_template_value(field)]),
+  ])
+}
+
+///|
+/// Base.Enums `@enum` 的 source-template 展开。整段进入 at_eval_hook，
+/// 常量顺序遵循 Dict 迭代顺序而非源码顺序。
+fn compile_enum_macro(
+  args : Array[@expr.Value],
+  ctx : LoweringContext,
+  ir : LinearIR,
+  needs_value : Bool,
+  in_tail_pos : Bool,
+) -> SyntaxTree? {
+  let payload = macro_payload(args)
+  if payload.is_empty() {
+    return None
+  }
+  let type_name = match enum_value_name(payload[0]) {
+    Some(name) => name
+    None => return None
+  }
+  let base_type = match payload[0] {
+    @expr.Value::Expr(head="::", args=[_, @expr.Value::Sym(base)]) => base
+    _ => "Int32"
+  }
+  let mut specs = payload[1:].to_owned()
+  if specs.length() == 1 {
+    match specs[0] {
+      @expr.Value::Expr(head="block", args=body) => specs = body
+      _ => ()
+    }
+  }
+  let members : Array[EnumDictEntry] = []
+  let mut next_value = 0
+  for spec in specs {
+    match spec {
+      @expr.Value::Line(..) => ()
+      @expr.Value::Sym(name) => {
+        members.push({ value: next_value, name, })
+        next_value += 1
+      }
+      @expr.Value::Expr(head="=" | "kw", args=[lhs, rhs]) =>
+        match (enum_value_name(lhs), enum_integer_value(rhs)) {
+          (Some(name), Some(value)) => {
+            members.push({ value, name, })
+            next_value = value + 1
+          }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  if members.is_empty() {
+    return None
+  }
+  let table : EnumDictTable = { size: 0, count: 0, slots: [], }
+  for member in members {
+    enum_dict_insert(table, member)
+  }
+  let mut dict_text = "Dict{" + base_type + ", Symbol}("
+  let mut first_dict = true
+  let mut min_value = members[0].value
+  let mut max_value = members[0].value
+  let mut values_text = ""
+  for i in 0..<members.length() {
+    let value = members[i].value
+    if value < min_value {
+      min_value = value
+    }
+    if value > max_value {
+      max_value = value
+    }
+    if i > 0 {
+      values_text += ", "
+    }
+    values_text += value.to_string()
+  }
+  let ordered_members : Array[EnumDictEntry] = []
+  for entry in table.slots {
+    match entry {
+      Some(member) => {
+        ordered_members.push(member)
+        if !first_dict {
+          dict_text += ", "
+        }
+        first_dict = false
+        dict_text += member.value.to_string() + " => :" + member.name
+      }
+      None => ()
+    }
+  }
+  dict_text += ")"
+
+  let type_curly = SyntaxTree::node("curly", [
+    enum_template_value("Enum"),
+    enum_template_value(base_type),
+  ])
+  let primitive = SyntaxTree::node("primitive", [
+    SyntaxTree::node("<:", [
+      SyntaxTree::node("escape", [enum_template_value(type_name)]),
+      type_curly,
+    ]),
+    enum_template_value("32"),
+  ])
+  let definition = SyntaxTree::node("macrocall", [
+    enum_template_dot("Base", "@__doc__"),
+    primitive,
+  ])
+
+  let x_node = enum_template_value("x")
+  let membership = if members.length() == max_value - min_value + 1 {
+    SyntaxTree::node("comparison", [
+      enum_template_value(min_value.to_string()),
+      enum_template_value("<="),
+      x_node,
+      enum_template_value("<="),
+      enum_template_value(max_value.to_string()),
+    ])
+  } else {
+    let mut result : SyntaxTree? = None
+    for member in members {
+      let equality = enum_template_call("==", [
+        x_node,
+        enum_template_value(member.value.to_string()),
+      ])
+      match result {
+        None => result = Some(equality)
+        Some(previous) =>
+          result = Some(SyntaxTree::node("||", [previous, equality]))
+      }
+    }
+    result.unwrap_or(SyntaxTree::leaf("nothing"))
+  }
+  let argument_error = enum_template_call("enum_argument_error", [
+    enum_template_symbol(type_name),
+    x_node,
+  ])
+  let membership_guard = SyntaxTree::node("||", [membership, argument_error])
+  let bitcast = enum_template_call("bitcast", [
+    enum_template_value(type_name),
+    enum_template_call("convert", [enum_template_value(base_type), x_node]),
+  ])
+  let constructor = SyntaxTree::node("function", [
+    enum_template_call(type_name, [
+      SyntaxTree::node("::", [x_node, enum_template_value("Integer")]),
+    ]),
+    SyntaxTree::node("block", [
+      membership_guard,
+      SyntaxTree::node("return", [bitcast]),
+    ]),
+  ])
+
+  let type_arg = SyntaxTree::node("::", [
+    SyntaxTree::node("curly", [
+      enum_template_value("Type"),
+      enum_template_value(type_name),
+    ]),
+  ])
+  let namemap = SyntaxTree::node("=", [
+    enum_template_call("", [enum_template_dot("Enums", "namemap"), type_arg]),
+    SyntaxTree::node("block", [enum_template_value(dict_text)]),
+  ])
+  let typemin = SyntaxTree::node("=", [
+    enum_template_call("", [
+      enum_template_dot("Base", "typemin"),
+      SyntaxTree::node("::", [
+        enum_template_value("x"),
+        SyntaxTree::node("curly", [
+          enum_template_value("Type"),
+          enum_template_value(type_name),
+        ]),
+      ]),
+    ]),
+    SyntaxTree::node("block", [
+      enum_template_call(type_name, [enum_template_value(min_value.to_string())]),
+    ]),
+  ])
+  let typemax = SyntaxTree::node("=", [
+    enum_template_call("", [
+      enum_template_dot("Base", "typemax"),
+      SyntaxTree::node("::", [
+        enum_template_value("x"),
+        SyntaxTree::node("curly", [
+          enum_template_value("Type"),
+          enum_template_value(type_name),
+        ]),
+      ]),
+    ]),
+    SyntaxTree::node("block", [
+      enum_template_call(type_name, [enum_template_value(max_value.to_string())]),
+    ]),
+  ])
+
+  let type_hash = enum_template_value("type_hash")
+  let hash_call = enum_template_call("hash", [enum_template_value(type_name)])
+  let hash_method = SyntaxTree::node("=", [
+    enum_template_call("", [
+      enum_template_dot("Enums", "_enum_hash"),
+      SyntaxTree::node("::", [
+        enum_template_value("x"),
+        enum_template_value(type_name),
+      ]),
+      SyntaxTree::node("::", [
+        enum_template_value("h"),
+        enum_template_value("UInt"),
+      ]),
+    ]),
+    SyntaxTree::node("block", [
+      enum_template_call("hash", [
+        type_hash,
+        enum_template_call("hash", [
+          enum_template_call("Integer", [enum_template_value("x")]),
+          enum_template_value("h"),
+        ]),
+      ]),
+    ]),
+  ])
+  let hash_let = SyntaxTree::node("let", [
+    SyntaxTree::node("=", [type_hash, hash_call]),
+    SyntaxTree::node("block", [hash_method]),
+  ])
+
+  let comprehension = SyntaxTree::node("typed_comprehension", [
+    enum_template_value("Any"),
+    SyntaxTree::node("generator", [
+      enum_template_call(type_name, [enum_template_value("v")]),
+      SyntaxTree::node("=", [
+        enum_template_value("v"),
+        enum_template_value(base_type + "[" + values_text + "]"),
+      ]),
+    ]),
+  ])
+  let insts = enum_template_value("insts")
+  let instances_method = SyntaxTree::node("=", [
+    enum_template_call("", [
+      enum_template_dot("Base", "instances"),
+      SyntaxTree::node("::", [
+        SyntaxTree::node("curly", [
+          enum_template_value("Type"),
+          enum_template_value(type_name),
+        ]),
+      ]),
+    ]),
+    SyntaxTree::node("block", [insts]),
+  ])
+  let instances_let = SyntaxTree::node("let", [
+    SyntaxTree::node("=", [
+      insts,
+      SyntaxTree::node("tuple", [SyntaxTree::node("...", [comprehension])]),
+    ]),
+    SyntaxTree::node("block", [instances_method]),
+  ])
+
+  let statements = [
+    definition, constructor, namemap, typemin, typemax, hash_let, instances_let,
+  ]
+  for member in ordered_members {
+    statements.push(
+      SyntaxTree::node("const", [
+        SyntaxTree::node("=", [
+          enum_template_value(member.name),
+          enum_template_call(type_name, [
+            enum_template_value(member.value.to_string()),
+          ]),
+        ]),
+      ]),
+    )
+  }
+  statements.push(enum_template_value("nothing"))
+  let result = emit_tmp(ctx, ir, toplevel_eval_hook_templates(statements, ctx))
+  ir.statements.push(SyntaxTree::leaf("latestworld"))
+  if in_tail_pos {
+    emit_return_value(ctx, ir, result)
+    return None
+  }
+  if needs_value {
+    return Some(result)
+  }
+  None
 }
 
 ///|

@@ -57,6 +57,10 @@ type DeclarationScope
 
 type DefUseState
 
+type EnumDictEntry
+
+type EnumDictTable
+
 pub struct FinallyAction {
   on_exit : String
   value : SyntaxTree?
@@ -182,6 +186,7 @@ pub struct LoweringContext {
   forward_function_names : Array[String]
   mut generator_lift_ctx : LoweringContext?
   mut generator_lift_ir : LinearIR?
+  mut loop_definition_ir : LinearIR?
   mut generator_outer_names : Array[String]
   generator_capture_slot_ids : Map[String, Int32]
   typed_comprehension_stack : Array[(SyntaxTree, SyntaxTree, SyntaxTree)]
