@@ -89,7 +89,11 @@ pub fn parse_call_chain(
       let m = ps.position()
       bump_disallowed_space(ps)
       ps.bump(flags=TRIVIA_FLAG) |> ignore
-      let cat = parse_cat(ps, k_sym_u5d, end_is_symbol=ps.end_symbol)
+      let cat = parse_cat(
+        ps.with_options(end_symbol=Some(true)),
+        k_sym_u5d,
+        end_is_symbol=ps.end_symbol,
+      )
       if macrocall {
         if cat.kind == k_ncat && ps.stream.version < (1, 7) {
           ps.emit(m, cat.kind, flags=cat.flags | set_numeric_flags(cat.dim))
@@ -229,7 +233,11 @@ pub fn parse_call_chain(
         } else if k == k_sym_u5b || k == k_sym_u7b {
           let close = if k == k_sym_u5b { k_sym_u5d } else { k_sym_u7d }
           ps.bump(flags=TRIVIA_FLAG) |> ignore
-          let _ = parse_cat(ps, close, end_is_symbol=ps.end_symbol)
+          let _ = parse_cat(
+            ps.with_options(end_symbol=Some(true)),
+            close,
+            end_is_symbol=ps.end_symbol,
+          )
           ps.emit(
             mark,
             k_error,
@@ -870,21 +878,18 @@ pub fn parse_cat(
     where_enabled=Some(true),
     whitespace_newline=Some(false),
     for_generator=Some(true),
-    // The first expression is parsed with `end` as a symbol; parse_array
-    // switches to `end_is_symbol` for separator and recovery handling.
-    end_symbol=Some(true),
   )
   let mark = inner.position()
   let k0 = inner.peek(skip_newlines=Some(true))
   if k0 == closer {
-    inner.bump(flags=TRIVIA_FLAG) |> ignore
-    return { kind: k_vect, flags: 0, dim: 0, }
+    // []  ==>  (vect); parse_vect/parse_brackets handles trivia + closer.
+    return parse_vect(inner, closer, false)
   }
   if k0 == k_sym_u3b {
     let empty_mark = inner.position()
     inner.bump_trivia() |> ignore
     let dim = count_array_semicolons(inner)
-    if dim == 2 && inner.stream.version < (1, 8) {
+    if inner.stream.version < (1, 8) {
       inner.emit(empty_mark, k_error) |> ignore
     }
     bump_closing_token(inner, closer)

@@ -274,19 +274,20 @@ pub fn validate_tokens(stream : ParseStream) -> Unit {
           kind=Some(k_error_invalid_escape_sequence),
           flags=Some(EMPTY_FLAGS),
         )
-      } else if decoded.text.to_array().length() != 1 {
-        stream.diagnostics.push(
-          Diagnostic::error(
-            fbyte,
-            nbyte - 1,
-            "character literal contains multiple characters",
-          ),
-        )
-        stream.reset_node(
-          { byte_index: nbyte, node_index: i + 1, },
-          kind=Some(k_error_over_long_character),
-          flags=Some(EMPTY_FLAGS),
-        )
+      } else {
+        let b = decoded.bytes
+        if b.length() > 0 {
+          let (_, next) = julia_iterate_char_bits(b, 0)
+          if next < b.length() {
+            stream.diagnostics.push(
+              Diagnostic::error(
+                fbyte,
+                nbyte - 1,
+                "character literal contains multiple characters",
+              ),
+            )
+          }
+        }
       }
     } else if k == k_string && !has_flags(node.flags(), RAW_STRING_FLAG) {
       let decoded = unescape_julia_bytes(source, fbyte, nbyte)
@@ -380,41 +381,258 @@ fn hex_digits_min2(value : Int32) -> String {
 /// hex digit (to avoid shortening the escape).
 fn julia_repr_string(text : String) -> String {
   let chars = text.to_array()
+  let cps : Array[Int32] = []
+  for c in chars {
+    cps.push(c.to_int())
+  }
+  julia_repr_string_codepoints(cps)
+}
+
+///|
+/// Julia's lenient string iteration (base/strings/string.jl `iterate`):
+/// decode one character starting at `start`. Leads 0x80-0xf7 consume
+/// continuation bytes 0x80-0xbf with no range validation; the Char keeps the
+/// raw encoding bytes big-endian in the top of a 32-bit word. Returns the
+/// bits and the index of the next byte.
+fn julia_iterate_char_bits(bytes : Bytes, start : Int32) -> (Int64, Int32) {
+  let n = bytes.length()
+  let b = bytes[start].to_int() & 0xFF
+  let mut u : Int64 = (b.to_int64() << 24) & 0xFFFFFFFFL
+  let mut i = start + 1
+  if b >= 0x80 && b <= 0xf7 && u >= 0xC0000000L {
+    if i < n {
+      let b1 = bytes[i].to_int() & 0xFF
+      if (b1 & 0xC0) == 0x80 {
+        u = u | (b1.to_int64() << 16)
+        i += 1
+        if u >= 0xE0000000L {
+          if i < n {
+            let b2 = bytes[i].to_int() & 0xFF
+            if (b2 & 0xC0) == 0x80 {
+              u = u | (b2.to_int64() << 8)
+              i += 1
+              if u >= 0xF0000000L && i < n {
+                let b3 = bytes[i].to_int() & 0xFF
+                if (b3 & 0xC0) == 0x80 {
+                  u = u | b3.to_int64()
+                  i += 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  (u, i)
+}
+
+///|
+fn julia_leading_ones32(u : Int64) -> Int32 {
+  let mut n = 0
+  while n < 32 && ((u >> (31 - n)) & 1L) == 1L {
+    n += 1
+  }
+  n
+}
+
+///|
+fn julia_trailing_zeros32(u : Int64) -> Int32 {
+  let mut n = 0
+  let mut v = u
+  while n < 32 && (v & 1L) == 0L {
+    n += 1
+    v = v >> 1
+  }
+  n
+}
+
+///|
+/// `Base.ismalformed(c::Char)` applied to raw Char bits (base/char.jl).
+fn julia_bits_ismalformed(u : Int64) -> Bool {
+  let l1 = julia_leading_ones32(u) << 3
+  let t0 = julia_trailing_zeros32(u) & 56
+  l1 == 8 || l1 + t0 > 32 || ((u & 0x00C0C0C0L) ^ 0x00808080L) >> t0 != 0L
+}
+
+///|
+/// `Base.is_overlong_enc` applied to raw Char bits (base/char.jl).
+fn julia_bits_isoverlong(u : Int64) -> Bool {
+  u >> 25 == 0x60L || u >> 21 == 0x0704L || u >> 20 == 0x0F08L
+}
+
+///|
+/// Codepoint of a well-formed Char's raw bits (`UInt32(c::Char)`).
+fn julia_bits_codepoint(u : Int64) -> Int32 {
+  if u < 0x80000000L {
+    return (u >> 24).to_int()
+  }
+  let l1 = julia_leading_ones32(u)
+  let t0 = julia_trailing_zeros32(u) & 56
+  let uu = (u & (0xFFFFFFFFL >> l1)) >> t0
+  let cp = ((uu & 0x7FL) |
+  ((uu & 0x7F00L) >> 2) |
+  ((uu & 0x7F0000L) >> 4) |
+  ((uu & 0x7F000000L) >> 6)).to_int()
+  cp
+}
+
+///|
+fn julia_bswap32(u : Int64) -> Int64 {
+  (
+    ((u & 0xFFL) << 24) |
+    ((u & 0xFF00L) << 8) |
+    ((u >> 8) & 0xFF00L) |
+    ((u >> 24) & 0xFFL)
+  ) &
+  0xFFFFFFFFL
+}
+
+///|
+/// Escape one iterated character given its raw Char bits, mirroring
+/// `Base.escape_string` (base/strings/io.jl) with the `repr` defaults
+/// `esc = ('"', '$')`. `next` is the following iterated character's bits.
+fn julia_escape_char_bits(u : Int64, next : Int64?) -> String {
+  if u == 0x22L << 24 {
+    return "\\\""
+  }
+  if u == 0x24L << 24 {
+    return "\\$"
+  }
+  if u < 0x80000000L {
+    let c = (u >> 24).to_int()
+    if c == 0 {
+      let next_octal = match next {
+        Some(v) => {
+          let d = (v >> 24).to_int()
+          d >= 0x30 && d <= 0x37
+        }
+        None => false
+      }
+      return if next_octal { "\\x00" } else { "\\0" }
+    }
+    if c == 0x1B {
+      return "\\e"
+    }
+    if c == 0x5C {
+      return "\\\\"
+    }
+    if c >= 0x07 && c <= 0x0D {
+      let name = ["\\a", "\\b", "\\t", "\\n", "\\v", "\\f", "\\r"]
+      return name[c - 7]
+    }
+    if is_julia_printable_codepoint(c) {
+      return Char::from_int(c).to_string()
+    }
+    return "\\x" + hex2(c)
+  }
+  if !julia_bits_isoverlong(u) && !julia_bits_ismalformed(u) {
+    let cp = julia_bits_codepoint(u)
+    if is_julia_printable_codepoint(cp) {
+      return Char::from_int(cp).to_string()
+    }
+    let next_hex = match next {
+      Some(v) =>
+        v < 0x80000000L &&
+        ({
+          let d = (v >> 24).to_int()
+          (d >= 0x30 && d <= 0x39) ||
+          (d >= 0x61 && d <= 0x66) ||
+          (d >= 0x41 && d <= 0x46)
+        })
+      None => false
+    }
+    if cp <= 0xffff {
+      let mut hex = hex_digits_min2(cp)
+      if next_hex && hex.length() < 4 {
+        while hex.length() < 4 {
+          hex = "0" + hex
+        }
+      }
+      return "\\u" + hex
+    }
+    let mut hex = hex_digits_min2(cp)
+    if next_hex && hex.length() < 8 {
+      while hex.length() < 8 {
+        hex = "0" + hex
+      }
+    }
+    return "\\U" + hex
+  }
+  // Malformed or overlong: escape the raw encoding bytes, low byte first.
+  let mut v = julia_bswap32(u)
+  let mut s = ""
+  while true {
+    s = s + "\\x" + hex2((v & 0xFFL).to_int())
+    v = v >> 8
+    if v == 0L {
+      break
+    }
+  }
+  s
+}
+
+///|
+/// Byte-level `repr(::String)`: valid UTF-8 sequences render per character,
+/// invalid bytes render as `\xNN` (Julia strings may hold arbitrary bytes).
+pub fn julia_repr_string_from_bytes(bytes : Bytes) -> String {
+  let n = bytes.length()
+  let items : Array[Int64] = []
+  let mut i = 0
+  while i < n {
+    let (u, next) = julia_iterate_char_bits(bytes, i)
+    items.push(u)
+    i = next
+  }
+  let m = items.length()
   let mut out = "\""
-  for i in 0..<chars.length() {
-    let c = chars[i]
-    let cp = c.to_int()
-    let next_is_hex = i + 1 < chars.length() && is_hex_char(chars[i + 1])
-    if c == '\\' {
+  for idx in 0..<m {
+    let next : Int64? = if idx + 1 < m { Some(items[idx + 1]) } else { None }
+    out += julia_escape_char_bits(items[idx], next)
+  }
+  out + "\""
+}
+
+///|
+fn julia_repr_string_codepoints(cps : Array[Int32]) -> String {
+  let mut out = "\""
+  for i in 0..<cps.length() {
+    let cp = cps[i]
+    let next_is_hex = i + 1 < cps.length() &&
+      cps[i + 1] >= 0 &&
+      is_hex_codepoint(cps[i + 1])
+    if cp < 0 {
+      out += "\\x" + hex2(-cp)
+    } else if cp == 92 {
       out += "\\\\"
-    } else if c == '"' {
+    } else if cp == 34 {
       out += "\\\""
-    } else if c == '$' {
+    } else if cp == 36 {
       out += "\\$"
-    } else if c == '\x00' {
+    } else if cp == 0 {
       // escape_nul: \0 is only unambiguous if the next char is not [0-7].
-      let next_octal = i + 1 < chars.length() &&
-        chars[i + 1] >= '0' &&
-        chars[i + 1] <= '7'
+      let next_octal = i + 1 < cps.length() &&
+        cps[i + 1] >= 48 &&
+        cps[i + 1] <= 55
       out += if next_octal { "\\x00" } else { "\\0" }
-    } else if c == '\x1B' {
+    } else if cp == 0x1B {
       out += "\\e"
-    } else if c == '\x07' {
+    } else if cp == 0x07 {
       out += "\\a"
-    } else if c == '\x08' {
+    } else if cp == 0x08 {
       out += "\\b"
-    } else if c == '\t' {
+    } else if cp == 9 {
       out += "\\t"
-    } else if c == '\n' {
+    } else if cp == 10 {
       out += "\\n"
-    } else if c == '\x0B' {
+    } else if cp == 0x0B {
       out += "\\v"
-    } else if c == '\x0C' {
+    } else if cp == 0x0C {
       out += "\\f"
-    } else if c == '\r' {
+    } else if cp == 13 {
       out += "\\r"
     } else if is_julia_printable_codepoint(cp) {
-      out += c.to_string()
+      out += Char::from_int(cp).to_string()
     } else if cp <= 0x7f {
       out += "\\x" + hex2(cp)
     } else if cp <= 0xffff {

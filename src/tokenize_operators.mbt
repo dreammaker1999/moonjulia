@@ -365,7 +365,10 @@ fn Lexer::lex_amper(self : Lexer) -> RawToken {
 
 ///|
 fn Lexer::lex_quote(self : Lexer) -> RawToken {
-  let raw = is_identifier_kind(self.last_token) ||
+  // Julia compares `l.last_token == K"Identifier"` exactly: K"Operator" also
+  // lives inside the identifiers value range, but `x="..."` is not a raw
+  // string while `x"..."` is.
+  let raw = self.last_token == k_identifier ||
     is_contextual_keyword_kind(self.last_token) ||
     is_word_operator_kind(self.last_token)
   let (pc, dpc) = self.dpeekchar()

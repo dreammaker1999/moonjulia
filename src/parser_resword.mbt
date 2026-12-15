@@ -32,8 +32,9 @@ pub fn parse_resword(ps0 : ParseState) -> Unit {
     ps.emit(mark, k_block) |> ignore
   } else if k == k_quote {
     ps.bump(flags=TRIVIA_FLAG) |> ignore
-    parse_block(ps) |> ignore
+    parse_block_inner(ps, down=fn(q) { parse_docstring(q) }) |> ignore
     bump_closing_token(ps, k_end)
+    ps.emit(mark, k_block) |> ignore
     ps.emit(mark, k_quote) |> ignore
   } else if k == k_if {
     parse_if(ps, mark)
@@ -323,7 +324,12 @@ fn parse_function_like(
       ps.emit(mark, kind) |> ignore
       return
     } else if sig_kind == k_macrocall {
-      // version diagnostic only
+      min_supported_version(
+        ps,
+        mark,
+        (1, 12),
+        "macro call as function signature",
+      )
     } else if sig_kind != k_call {
       ps.emit(sig_mark, k_error, error=Some("Invalid signature in definition"))
       |> ignore

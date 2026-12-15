@@ -161,11 +161,7 @@ pub fn is_radical_op_kind(k : Kind) -> Bool {
 
 ///|
 pub fn is_prec_assignment_kind(k : Kind) -> Bool {
-  k.value >= k_begin_assignments.value &&
-  k.value <= k_end_assignments.value &&
-  k != k_sym_u2254 &&
-  k != k_sym_u2a74 &&
-  k != k_sym_u2255
+  k.value >= k_begin_assignments.value && k.value <= k_end_assignments.value
 }
 
 ///|

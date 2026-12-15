@@ -537,7 +537,7 @@ fn Lexer::lex_string_chunk(self : Lexer) -> RawToken {
       let c = self.readchar()
       return self.lex_identifier(c)
     }
-  } else if is_identifier_kind(self.last_token) &&
+  } else if self.last_token == k_identifier &&
     !(pc == -1 ||
     is_julia_operator_start_codepoint(pc) ||
     is_julia_never_id_codepoint(pc)) {

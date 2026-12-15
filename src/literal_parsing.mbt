@@ -258,7 +258,8 @@ pub fn decode_julia_escapes(
 
 ///|
 /// Decoded literal plus the validation error kind computed by
-/// `validate_tokens` (`None` when valid).
+/// `validate_tokens` (`None` when valid).  `bytes` holds the raw decoded
+/// byte sequence; `text` is the lossy UTF-8 rendering.
 pub struct LiteralEscapeError {
   first : Int32
   last : Int32
@@ -268,6 +269,7 @@ pub struct LiteralEscapeError {
 ///|
 pub struct DecodedLiteral {
   text : String
+  bytes : Bytes
   error_kind : Kind?
   errors : Array[LiteralEscapeError]
 }
@@ -286,11 +288,14 @@ fn hex_digit(b : Int32) -> Int32 {
 }
 
 ///|
-/// Julia: unescape_julia_string over source bytes [first,end).
+/// Julia: unescape_julia_string over source bytes [first,end).  In
+/// `char_mode` (character literals) `\xNN` and octal escapes produce
+/// codepoints; otherwise they produce raw bytes as in Julia strings.
 pub fn unescape_julia_bytes(
   source : SourceBytes,
   first : Int32,
   end : Int32,
+  char_mode~ : Bool = false,
 ) -> DecodedLiteral {
   // Julia writes raw bytes for \xNN and octal escapes, so accumulate bytes and
   // decode as UTF-8 at the end (lossy for invalid sequences).
@@ -358,7 +363,15 @@ pub fn unescape_julia_bytes(
         }
         errors.push({ first: escstart, last: i, message: msg, })
       } else if max_digits == 2 {
-        out.push(n)
+        if char_mode {
+          let buf : Array[Byte] = []
+          let encoded = encode_utf8_codepoint(n, buf)
+          for j in 0..<encoded {
+            out.push(buf[j].to_int())
+          }
+        } else {
+          out.push(n)
+        }
       } else {
         let buf : Array[Byte] = []
         let encoded = encode_utf8_codepoint(n, buf)
@@ -385,6 +398,12 @@ pub fn unescape_julia_bytes(
           last: i,
           message: "invalid octal escape sequence",
         })
+      } else if char_mode {
+        let buf : Array[Byte] = []
+        let encoded = encode_utf8_codepoint(n, buf)
+        for j in 0..<encoded {
+          out.push(buf[j].to_int())
+        }
       } else {
         out.push(n)
       }
@@ -440,6 +459,7 @@ pub fn unescape_julia_bytes(
   let text = @utf8.decode_lossy(bytes.unsafe_view(start=0, end=bytes.length()))
   {
     text,
+    bytes,
     error_kind: if had_error {
       Some(k_error_invalid_escape_sequence)
     } else {
@@ -491,10 +511,17 @@ pub fn validate_literal_token(
       let decoded = unescape_julia_bytes(source, start, end)
       match decoded.error_kind {
         Some(k) => return Some(k)
-        None =>
-          if decoded.text.to_array().length() != 1 {
-            return Some(k_error_over_long_character)
+        None => {
+          // Julia reads one (leniently decoded) Char and errors when bytes
+          // remain (julia_parse_stream.jl validate_tokens).
+          let b = decoded.bytes
+          if b.length() > 0 {
+            let (_, next) = julia_iterate_char_bits(b, 0)
+            if next < b.length() {
+              return Some(k_error_over_long_character)
+            }
           }
+        }
       }
     } else if kind == k_string && !has_flags(flags, RAW_STRING_FLAG) {
       let decoded = unescape_julia_bytes(source, start, end)
@@ -538,8 +565,7 @@ pub fn parse_float_literal(
   if normalized.has_prefix("0x") ||
     normalized.has_prefix("-0x") ||
     normalized.has_prefix("+0x") {
-    let rendered = eval_hex_float(normalized)
-    let parsed = @string.parse_double(rendered) catch { _ => 0.0 }
+    let parsed = eval_hex_float_value(normalized)
     let value = if float32 {
       Float::from_double(parsed).to_double()
     } else {
@@ -630,6 +656,13 @@ fn float_exponent(text : String) -> (Int32, Bool)? {
 
 ///|
 fn float_underflows_zero(text : String, float32 : Bool) -> Bool {
+  if text.has_prefix("0x") || text.has_prefix("-0x") || text.has_prefix("+0x") {
+    // Hex floats: underflow when the evaluated value rounds to zero while
+    // the significand is nonzero.
+    let v = eval_hex_float_value(text)
+    let v = if float32 { Float::from_double(v).to_double() } else { v }
+    return v == 0.0 && hex_mantissa_nonzero(text)
+  }
   match float_exponent(text) {
     Some((exp, true)) =>
       // The smallest subnormal is ~4.94e-324 (Float64) / ~1.4e-45
@@ -642,6 +675,23 @@ fn float_underflows_zero(text : String, float32 : Bool) -> Bool {
       }
     _ => false
   }
+}
+
+///|
+fn hex_mantissa_nonzero(text : String) -> Bool {
+  for c in text {
+    let cl = c.to_int()
+    if cl == 'p' || cl == 'P' {
+      break
+    }
+    let is_hexdigit = (cl >= '0'.to_int() && cl <= '9'.to_int()) ||
+      (cl >= 'a'.to_int() && cl <= 'f'.to_int()) ||
+      (cl >= 'A'.to_int() && cl <= 'F'.to_int())
+    if is_hexdigit && cl != '0'.to_int() {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -659,18 +709,24 @@ fn float_first_digit(text : String) -> Int32 {
 
 ///|
 fn float_overflows(text : String, float32 : Bool) -> Bool {
-  match float_exponent(text) {
-    Some((exp, negative)) =>
-      if negative {
-        false
-      } else if exp > 10000 {
-        true
-      } else if float32 {
-        exp > 38
-      } else {
-        exp > 308
-      }
-    None => false
+  if text.has_prefix("0x") || text.has_prefix("-0x") || text.has_prefix("+0x") {
+    // Hex floats: overflow when the evaluated value is not finite.
+    let v = eval_hex_float_value(text)
+    return if float32 {
+      !Float::from_double(v).is_finite()
+    } else {
+      !v.is_finite()
+    }
+  }
+  // Julia: parse via strtod then narrow; error only when the resulting value
+  // is infinite (underflow to zero/subnormal is fine).
+  let v = @string.parse_double(normalize_float_literal(text, float32)) catch {
+    _ => return true
+  }
+  if float32 {
+    !Float::from_double(v).is_finite()
+  } else {
+    !v.is_finite()
   }
 }
 
@@ -700,27 +756,46 @@ pub fn literal_sexpr_value(text : String, kind : Kind, flags : Int32) -> String 
     }
   } else if kind == k_string || kind == k_cmd_string {
     let raw = has_flags(flags, RAW_STRING_FLAG)
-    let decoded = if raw {
-      decode_julia_escapes(text, raw~, cmd=kind == k_cmd_string)
+    if raw {
+      let decoded = decode_julia_escapes(text, raw~, cmd=kind == k_cmd_string)
+      repr_moon_string(decoded)
     } else {
-      // Re-decode through the full escape machinery using UTF-8 bytes.
+      // Re-decode through the full escape machinery; display works on the
+      // raw decoded bytes so invalid UTF-8 renders as \xNN like Julia.
       let source = SourceBytes::new(text)
-      unescape_julia_bytes(source, 0, source.length()).text
+      let decoded = unescape_julia_bytes(source, 0, source.length())
+      julia_repr_string_from_bytes(decoded.bytes)
     }
-    repr_moon_string(decoded)
   } else if kind == k_char {
-    // `text` is the interior of the character token (without delimiters for
-    // valid trees).  Decode the two delimiter escapes specially because the
-    // generic string unescaper treats `\'` as invalid.
-    let decoded = if text == "\\'" {
-      "'"
-    } else if text == "\\\\" {
-      "\\"
+    // Julia: escapes produce raw bytes; one leniently decoded Char is the
+    // value (possibly an overlong/malformed encoding shown as '\xNN').
+    let source = SourceBytes::new(text)
+    let decoded = unescape_julia_bytes(source, 0, source.length())
+    let b = decoded.bytes
+    if b.length() > 0 {
+      let (u, next) = julia_iterate_char_bits(b, 0)
+      if next < b.length() {
+        // Multiple characters: validate replaces this leaf with
+        // K"ErrorOverLongCharacter", so this branch is unreachable in trees.
+        "✘"
+      } else if julia_bits_isoverlong(u) || julia_bits_ismalformed(u) {
+        // Base.show_invalid: raw bytes escaped top byte first.
+        let mut s = "'"
+        let mut v = u
+        while true {
+          s = s + "\\x" + hex2(((v >> 24) & 0xFFL).to_int())
+          v = (v << 8) & 0xFFFFFFFFL
+          if v == 0L {
+            break
+          }
+        }
+        s + "'"
+      } else {
+        repr_moon_char(Char::from_int(julia_bits_codepoint(u)).to_string())
+      }
     } else {
-      let source = SourceBytes::new(text)
-      unescape_julia_bytes(source, 0, source.length()).text
+      "''"
     }
-    repr_moon_char(decoded)
   } else if kind == k_placeholder {
     "□" + text
   } else {
@@ -730,6 +805,11 @@ pub fn literal_sexpr_value(text : String, kind : Kind, flags : Int32) -> String 
 
 ///|
 fn format_radix_magnitude(value : String, type_name : String) -> String {
+  if type_name == "BigInt" || type_name.is_empty() {
+    // BigInt-range literals display as plain decimal in Julia's sexpr
+    // (repr(BigInt) has no fixed-width `0x` form).
+    return value
+  }
   let big = @bigint.BigInt::from_string(value) catch { _ => return value }
   let hex = big.to_string(radix=16)
   // Julia `repr` of unsigned integers pads to the width of their type.
@@ -762,117 +842,301 @@ fn format_float_sexpr(text : String, float32 : Bool) -> String {
   if normalized.has_prefix("0x") ||
     normalized.has_prefix("-0x") ||
     normalized.has_prefix("+0x") {
-    return eval_hex_float(normalized)
+    let value = eval_hex_float_value(normalized)
+    return format_float_value(value, float32, false)
   }
   let parsed = @string.parse_double(normalized) catch { _ => return normalized }
-  // MoonBit's float parsing/stringifying may drop the sign of -0.0, while
-  // Julia preserves the sign bit in the literal value.
-  let negative_literal = normalized.has_prefix("-")
-  if parsed == 0.0 && normalized.contains("e-") {
-    let zero = if negative_literal { "-0.0" } else { "0.0" }
-    return if float32 { zero + "f0" } else { zero }
+  if parsed == 0.0 {
+    return format_float_value(0.0, float32, normalized.has_prefix("-"))
   }
   let value = if float32 {
     Float::from_double(parsed).to_double()
   } else {
     parsed
   }
-  let mut s = if float32 {
-    Float::from_double(parsed).to_string()
-  } else {
-    value.to_string()
-  }
-  if negative_literal && value == 0.0 && !s.has_prefix("-") {
-    s = "-" + s
-  }
-  if !s.contains(".") &&
-    !s.contains("e") &&
-    !s.contains("E") &&
-    s != "NaN" &&
-    s != "inf" &&
-    s != "-inf" {
-    s += ".0"
-  }
-  // Julia prints a leading digit before the decimal point in exponents.
-  s = s.replace(old="e+", new="e")
-  // Julia switches to scientific notation for |x| >= 1e6 (when the integer
-  // part would have more than six digits) and |x| < 1e-4.
-  if value != 0.0 && value.is_finite() {
-    let a = value.abs()
-    if a >= 1_000_000.0 || a < 0.0001 {
-      s = julia_scientific(value)
-    }
-  }
-  if float32 {
-    // Float32 values are shown with an `f0` suffix in Julia's sexpr.
-    // Scientific notation uses `f` in place of `e`; plain `1.0` becomes
-    // `1.0f0` while an integral mantissa such as `1f0` keeps its `.0`.
-    if s.contains("e") {
-      s = s.replace(old="e", new="f")
-      s += "0"
-    } else if !s.contains(".") {
-      s += ".0f0"
-    } else {
-      s += "f0"
-    }
-  }
-  s
+  format_float_value(value, float32, false)
 }
 
 ///|
-/// Reformat a finite double as Julia's shortest round-trip scientific form
-/// using the digits produced by Ryu.
-fn julia_scientific(value : Double) -> String {
+/// Julia `Base.show(::IO, x::Float64)` / `show(::IO, x::Float32)` via
+/// `Core.Ryu.writeshortest` (shortest, hash=true): fixed notation iff the
+/// decimal point position `pt` satisfies `-4 < pt <= 6`, otherwise scientific
+/// notation with no exponent padding.  Float32 uses `f` as the exponent
+/// character and appends `f0` in fixed/zero form.
+fn format_float_value(
+  value : Double,
+  float32 : Bool,
+  negative_zero : Bool,
+) -> String {
+  if value.is_nan() {
+    return if float32 { "NaN32" } else { "NaN" }
+  }
+  if !value.is_finite() {
+    let base = if float32 { "Inf32" } else { "Inf" }
+    return if value < 0.0 { "-" + base } else { base }
+  }
+  if value == 0.0 {
+    let zero = if negative_zero { "-0.0" } else { "0.0" }
+    return if float32 { zero + "f0" } else { zero }
+  }
   let negative = value < 0.0
-  let mut s = value.abs().to_string().replace(old="e+", new="e")
+  let (digits, nexp) = if float32 {
+    float32_shortest_digits(value.abs())
+  } else {
+    double_shortest_digits(value.abs())
+  }
+  render_shortest_digits(digits, nexp, negative, float32)
+}
+
+///|
+/// Shortest decimal digits of a finite positive double: value equals
+/// `digits * 10^nexp` with `digits` free of leading/trailing zeros.
+fn double_shortest_digits(value : Double) -> (String, Int32) {
+  let s = value.to_string()
+  let mut mant = s
   let mut exp = 0
-  let epos = s.find("e")
-  match epos {
+  match s.find("e") {
     Some(i) => {
       exp = @string.parse_int(s.substring(start=i + 1, end=s.length())) catch {
         _ => 0
       }
-      s = s.substring(start=0, end=i)
+      mant = s.substring(start=0, end=i)
     }
     None => ()
   }
-  let dot = s.find(".")
-  let mut exp_adjust = 0
-  if epos is None {
-    let int_len = match dot {
-      Some(i) => i
-      None => s.length()
+  match mant.find(".") {
+    Some(i) => {
+      exp -= mant.length() - i - 1
+      mant = mant.substring(start=0, end=i) +
+        mant.substring(start=i + 1, end=mant.length())
     }
-    exp_adjust = int_len - 1
+    None => ()
   }
-  let digits = s.replace(old=".", new="").replace(old="-", new="")
-  let chars = digits.to_array()
-  let mut first = 0
-  while first < chars.length() - 1 && chars[first] == '0' {
-    first += 1
+  let mut start = 0
+  let mchars = mant.to_array()
+  while start < mchars.length() - 1 && mchars[start] == '0' {
+    start += 1
   }
-  exp += exp_adjust - first
-  let mut mantissa = digits.substring(start=first, end=digits.length())
-  let mchars = mantissa.to_array()
-  let mut last = mchars.length()
-  while last > 1 && mchars[last - 1] == '0' {
-    last -= 1
+  let mut digits = mant.substring(start~, end=mant.length())
+  while digits.length() > 1 && digits.has_suffix("0") {
+    digits = digits.substring(start=0, end=digits.length() - 1)
+    exp += 1
   }
-  mantissa = mantissa.substring(start=0, end=last)
-  let out_mantissa = if mantissa.length() == 1 {
-    mantissa + ".0"
-  } else {
-    mantissa.substring(start=0, end=1) +
-    "." +
-    mantissa.substring(start=1, end=mantissa.length())
-  }
-  (if negative { "-" } else { "" }) + out_mantissa + "e" + exp.to_string()
+  (digits, exp)
 }
 
 ///|
-fn eval_hex_float(text : String) -> String {
-  // TODO: exact IEEE evaluation; common p+0 cases are handled by parsing the
-  // hexadecimal significand into a Double.
+/// Exact shortest round-tripping decimal digits of a positive finite Float32
+/// given as its widened double (Julia `Base.Ryu.reduce_shortest` for Float32).
+/// For each digit count p the exact binary value is rounded half-even to p
+/// digits with BigInt arithmetic; the first candidate inside the
+/// round-to-nearest interval (midpoints count as ties, which round back to
+/// this value when the significand is even) is the answer. This matches
+/// Ryu exactly, unlike round-tripping through a Double parse which suffers
+/// from double rounding.
+fn float32_shortest_digits(value : Double) -> (String, Int32) {
+  let bits = Float::reinterpret_as_uint(Float::from_double(value))
+  let mant = (bits & 0x7FFFFFU).to_int()
+  let biased = ((bits >> 23) & 0xFFU).to_int()
+  let mf : Int32 = if biased == 0 { mant } else { mant.lor(0x800000) }
+  let ef : Int32 = if biased == 0 { -149 } else { biased - 150 }
+  let ush : Int32 = if mant == 0 && biased > 1 { 1 } else { 0 }
+  let low_num : Int32 = 4 * mf - 2 + ush
+  let high_num : Int32 = 4 * mf + 2
+  let mf_even : Bool = mf % 2 == 0
+  fn pow10(n : Int32) -> @bigint.BigInt {
+    @bigint.BigInt::from_int(10).pow(@bigint.BigInt::from_int(n))
+  }
+  // sign(digits * 10^q - bnum * 2^(ef-2)) with all-integer comparison
+  fn cmp_cand(
+    digits : @bigint.BigInt,
+    q : Int32,
+    bnum : @bigint.BigInt,
+  ) -> Int32 {
+    if q >= 0 {
+      let lhs = digits.mul(pow10(q))
+      if ef >= 2 {
+        lhs.compare(bnum.shl(ef - 2))
+      } else {
+        lhs.shl(2 - ef).compare(bnum)
+      }
+    } else {
+      let rhs = bnum.mul(pow10(-q))
+      if ef >= 2 {
+        digits.compare(rhs.shl(ef - 2))
+      } else {
+        digits.shl(2 - ef).compare(rhs)
+      }
+    }
+  }
+  // decimal magnitude: 10^(k-1) <= v < 10^k, via estimate then correction
+  let est = (@bigint.BigInt::from_int(mf).bit_length().to_double() +
+    ef.to_double() * 0.3010299956639812)
+    .floor()
+    .to_int()
+  let b_4mf = @bigint.BigInt::from_int(4 * mf)
+  let one = @bigint.BigInt::from_int(1)
+  let mut k = est + 1
+  while cmp_cand(one, k, b_4mf) <= 0 {
+    k += 1
+  }
+  while cmp_cand(one, k - 1, b_4mf) > 0 {
+    k -= 1
+  }
+  let b_mf = @bigint.BigInt::from_int(mf)
+  let b_low = @bigint.BigInt::from_int(low_num)
+  let b_high = @bigint.BigInt::from_int(high_num)
+  let two = @bigint.BigInt::from_int(2)
+  fn floor_frac(q : Int32) -> (@bigint.BigInt, @bigint.BigInt) {
+    // floor(v * 10^q) = num / den with integer remainder semantics
+    if q >= 0 {
+      if ef >= 0 {
+        (b_mf.shl(ef), pow10(q))
+      } else {
+        (b_mf, pow10(q).mul(@bigint.BigInt::from_int(1).shl(-ef)))
+      }
+    } else {
+      let m = -q
+      if ef >= 0 {
+        (b_mf.shl(ef).mul(pow10(m)), @bigint.BigInt::from_int(1))
+      } else {
+        (b_mf.mul(pow10(m)), @bigint.BigInt::from_int(1).shl(-ef))
+      }
+    }
+  }
+  for p in 1..<=9 {
+    let q = k - p
+    let (num, den) = floor_frac(q)
+    let d0 = num.div(den)
+    let c = num.mod(den).shl(1).compare(den)
+    let mut up = c > 0
+    if c == 0 {
+      up = d0.mod(two).equal_int(1)
+    }
+    let d = if up { d0.add(one) } else { d0 }
+    let mut kk = k
+    let dd = if d.compare(pow10(p)) >= 0 {
+      kk = k + 1
+      one
+    } else {
+      d
+    }
+    let cl = cmp_cand(dd, kk - p, b_low)
+    let ch = cmp_cand(dd, kk - p, b_high)
+    let ok = (cl > 0 || (cl == 0 && mf_even)) &&
+      (ch < 0 || (ch == 0 && mf_even))
+    if ok {
+      return (dd.to_string(), kk - p)
+    }
+  }
+  double_shortest_digits(value)
+}
+
+///|
+/// Round a digit string to `p` digits using round-half-even (the Ryu
+/// tie-breaking rule).  The result carries one extra digit when rounding
+/// overflows (e.g. "999" at p=2 -> "100").
+fn round_half_even_digits(digits : String, p : Int32) -> String {
+  if p >= digits.length() {
+    return digits
+  }
+  let dchars = digits.to_array()
+  let next = dchars[p]
+  let prefix = digits.substring(start=0, end=p)
+  if next < '5' {
+    return prefix
+  }
+  let mut round_up = next > '5'
+  if next == '5' {
+    // Exact half only when every following digit is zero.
+    let mut rest_nonzero = false
+    for i in (p + 1)..<dchars.length() {
+      if dchars[i] != '0' {
+        rest_nonzero = true
+        break
+      }
+    }
+    if rest_nonzero {
+      round_up = true
+    } else {
+      // Round-half-even: round up only when the last kept digit is odd.
+      round_up = (dchars[p - 1].to_int() - '0'.to_int()) % 2 == 1
+    }
+  }
+  if !round_up {
+    return prefix
+  }
+  let buf = prefix.to_array()
+  let mut i = buf.length() - 1
+  while i >= 0 {
+    if buf[i] == '9' {
+      buf[i] = '0'
+      i -= 1
+    } else {
+      buf[i] = Char::from_int(buf[i].to_int() + 1)
+      return String::from_array(buf)
+    }
+  }
+  let mut carried = "1"
+  for _ in 0..<prefix.length() {
+    carried = carried + "0"
+  }
+  carried
+}
+
+///|
+fn render_shortest_digits(
+  digits : String,
+  nexp : Int32,
+  negative : Bool,
+  float32 : Bool,
+) -> String {
+  let olength = digits.length()
+  let pt = nexp + olength
+  let sign = if negative { "-" } else { "" }
+  let suffix = if float32 { "f0" } else { "" }
+  if -4 < pt && pt <= 6 {
+    let body = if pt <= 0 {
+      let mut b = "0."
+      for _ in 0..<-pt {
+        b = b + "0"
+      }
+      b + digits
+    } else if pt >= olength {
+      let mut b = digits
+      for _ in 0..<nexp {
+        b = b + "0"
+      }
+      b + ".0"
+    } else {
+      digits.substring(start=0, end=pt) +
+      "." +
+      digits.substring(start=pt, end=olength)
+    }
+    sign + body + suffix
+  } else {
+    let exp2 = pt - 1
+    let exp_char = if float32 { "f" } else { "e" }
+    let exp_text = if exp2 < 0 {
+      "-" + (-exp2).to_string()
+    } else {
+      exp2.to_string()
+    }
+    let mantissa = if olength > 1 {
+      digits.substring(start=0, end=1) +
+      "." +
+      digits.substring(start=1, end=olength)
+    } else {
+      digits + ".0"
+    }
+    sign + mantissa + exp_char + exp_text
+  }
+}
+
+///|
+fn eval_hex_float_value(text : String) -> Double {
+  // Evaluate the hexadecimal significand/exponent into a Double; the display
+  // layer formats it exactly like Julia's `repr`.
   let mut s = text
   let mut sign = 1.0
   if s.has_prefix("-") {
@@ -882,7 +1146,7 @@ fn eval_hex_float(text : String) -> String {
     s = s.substring(start=1, end=s.length())
   }
   if !s.has_prefix("0x") {
-    return text
+    return @double.not_a_number
   }
   s = s.substring(start=2, end=s.length())
   let mut exp = 0
@@ -914,7 +1178,7 @@ fn eval_hex_float(text : String) -> String {
   for c in int_part {
     let d = hex_digit(c.to_int())
     if d < 0 {
-      return text
+      return @double.not_a_number
     }
     value = value * 16.0 + d.to_double()
   }
@@ -922,7 +1186,7 @@ fn eval_hex_float(text : String) -> String {
   for c in frac_part {
     let d = hex_digit(c.to_int())
     if d < 0 {
-      return text
+      return @double.not_a_number
     }
     value += d.to_double() * scale
     scale /= 16.0
@@ -941,40 +1205,5 @@ fn eval_hex_float(text : String) -> String {
       n += 1
     }
   }
-  let mut out = value.to_string()
-  if sign < 0.0 && value == 0.0 && !out.has_prefix("-") {
-    out = "-" + out
-  }
-  if !out.contains(".") && !out.contains("e") {
-    out += ".0"
-  }
-  out = out.replace(old="e+", new="e")
-  // Julia's `repr` uses scientific notation for large magnitudes. Convert the
-  // fixed-point rendering while trimming insignificant trailing zeroes.
-  let absv = if value < 0.0 { -value } else { value }
-  if absv >= 1.0e15 && !out.contains("e") {
-    let neg = out.has_prefix("-")
-    let unsigned = if neg {
-      out.substring(start=1, end=out.length())
-    } else {
-      out
-    }
-    let dot = unsigned.find(".")
-    let int_part = match dot {
-      Some(i) => unsigned.substring(start=0, end=i)
-      None => unsigned
-    }
-    let mut digits = int_part
-    while digits.length() > 1 && digits.has_suffix("0") {
-      digits = digits.substring(start=0, end=digits.length() - 1)
-    }
-    if digits.length() > 1 {
-      let mant = digits.substring(start=0, end=1) +
-        "." +
-        digits.substring(start=1, end=digits.length())
-      let ex = int_part.length() - 1
-      out = (if neg { "-" } else { "" }) + mant + "e" + ex.to_string()
-    }
-  }
-  out
+  value
 }

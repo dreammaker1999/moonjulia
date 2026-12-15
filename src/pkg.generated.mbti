@@ -261,6 +261,8 @@ pub fn isopsuffix(Int32) -> Bool
 
 pub fn julia_integer_width(@bigint.BigInt, Kind, Int32) -> String
 
+pub fn julia_repr_string_from_bytes(Bytes) -> String
+
 pub let k_abstract : Kind
 
 pub let k_as : Kind
@@ -871,7 +873,7 @@ pub fn tokenize(String) -> Array[RawToken]
 
 pub fn tokenize_bytes(SourceBytes) -> Array[RawToken]
 
-pub fn unescape_julia_bytes(SourceBytes, Int32, Int32) -> DecodedLiteral
+pub fn unescape_julia_bytes(SourceBytes, Int32, Int32, char_mode? : Bool) -> DecodedLiteral
 
 pub let unicode_ccc_cps : Array[Int32]
 
@@ -930,6 +932,7 @@ pub struct CatResult {
 
 pub struct DecodedLiteral {
   text : String
+  bytes : Bytes
   error_kind : Kind?
   errors : Array[LiteralEscapeError]
 }
