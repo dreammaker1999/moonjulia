@@ -4909,6 +4909,10 @@ fn compile_doc_macro(
       return compile_doc_identifier(
         name, doc_value, ctx, ir, needs_value, in_tail_pos,
       )
+    @expr.Value::Expr(head="tuple", args=targets) =>
+      return compile_doc_multiple_bindings(
+        targets, doc_value, ctx, ir, needs_value, in_tail_pos,
+      )
     @expr.Value::Expr(head="call", ..) =>
       return compile_undocumentable_expression(
         definition, ctx, ir, needs_value, in_tail_pos,
@@ -4929,16 +4933,23 @@ fn compile_doc_macro(
     @expr.Value::Expr(head="struct", args=[_, _, body])
     | @expr.Value::Expr(head="struct", args=[_, body]) =>
       match body {
-        @expr.Value::Expr(head="block", args~) =>
+        @expr.Value::Expr(head="block", args~) => {
+          let mut next_line = saved_source_location
+          let mut found = false
           for child in args {
-            match child {
-              @expr.Value::Line(line~, ..) =>
-                if line > saved_source_location + 1 {
-                  ir.source_location = line - 2
+            if !found {
+              match child {
+                @expr.Value::Line(line~, ..) => next_line = line
+                @expr.Value::Str(_) => ()
+                _ if next_line > saved_source_location + 1 => {
+                  ir.source_location = next_line
+                  found = true
                 }
-              _ => ()
+                _ => ()
+              }
             }
           }
+        }
         _ => ()
       }
     _ => ()
@@ -4975,7 +4986,17 @@ fn compile_doc_macro(
     ]),
   )
   let field_docs = doc_struct_field_docs(definition)
-  let docstr = compile_doc_string(doc_value, ctx, ir, field_docs~)
+  let is_struct_definition = match definition {
+    @expr.Value::Expr(head="struct", ..) => true
+    _ => false
+  }
+  let docstr = compile_doc_string(
+    doc_value,
+    ctx,
+    ir,
+    field_docs~,
+    always_include_fields=is_struct_definition,
+  )
   let signature = doc_signature_type(definition, ctx, ir)
   ignore(
     emit_tmp(
@@ -5072,11 +5093,111 @@ fn compile_doc_identifier(
 }
 
 ///|
+fn compile_doc_multiple_bindings(
+  targets : Array[@expr.Value],
+  doc_value : @expr.Value,
+  ctx : LoweringContext,
+  ir : LinearIR,
+  needs_value : Bool,
+  in_tail_pos : Bool,
+) -> SyntaxTree? {
+  let ref_value = SyntaxTree::leaf(
+    "value",
+    value="Base.RefValue{Base.Docs.DocStr}(#undef)",
+  )
+  let mut result : SyntaxTree? = None
+  let mut first = true
+  for target in targets {
+    let name = doc_binding_name(target)
+    if name.is_empty() {
+      continue
+    }
+    let binding = emit_tmp(
+      ctx,
+      ir,
+      SyntaxTree::node("call", [
+        SyntaxTree::leaf("globalref", value="Base.Docs.Binding"),
+        SyntaxTree::leaf("value", value=ctx.module_name),
+        symbol_node(name),
+      ]),
+    )
+    let shared_docstr = if first {
+      first = false
+      let docstr = compile_doc_string(doc_value, ctx, ir, field_docs=[])
+      let stored = emit_tmp(
+        ctx,
+        ir,
+        SyntaxTree::node("call", [
+          SyntaxTree::leaf("value", value="setindex!"),
+          ref_value,
+          docstr,
+        ]),
+      )
+      emit_tmp(
+        ctx,
+        ir,
+        SyntaxTree::node("call", [
+          SyntaxTree::leaf("value", value="getindex"),
+          stored,
+        ]),
+      )
+    } else {
+      emit_tmp(
+        ctx,
+        ir,
+        SyntaxTree::node("call", [
+          SyntaxTree::leaf("value", value="getindex"),
+          ref_value,
+        ]),
+      )
+    }
+    let metadata = doc_metadata_dict(ctx, ir, [])
+    let docstr = emit_tmp(
+      ctx,
+      ir,
+      SyntaxTree::node("call", [
+        SyntaxTree::leaf("globalref", value="Base.Docs.docstr"),
+        shared_docstr,
+        metadata,
+      ]),
+    )
+    let union_node = emit_tmp(ctx, ir, global_node(ctx, "Union"))
+    let sig = emit_tmp(ctx, ir, core_call("apply_type", [union_node]))
+    result = Some(
+      emit_tmp(
+        ctx,
+        ir,
+        SyntaxTree::node("call", [
+          SyntaxTree::leaf("globalref", value="Base.Docs.doc!"),
+          SyntaxTree::leaf("value", value=ctx.module_name),
+          binding,
+          docstr,
+          sig,
+        ]),
+      ),
+    )
+  }
+  match result {
+    Some(value) =>
+      finish_value_expression(value, ctx, ir, needs_value, in_tail_pos)
+    None =>
+      finish_value_expression(
+        SyntaxTree::leaf("nothing"),
+        ctx,
+        ir,
+        needs_value,
+        in_tail_pos,
+      )
+  }
+}
+
+///|
 fn compile_doc_string(
   doc_value : @expr.Value,
   ctx : LoweringContext,
   ir : LinearIR,
   field_docs~ : Array[(String, String)],
+  always_include_fields~ : Bool = false,
 ) -> SyntaxTree {
   match doc_value {
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_args.length() >=
@@ -5086,7 +5207,12 @@ fn compile_doc_string(
         | @expr.Value::Global(name="@raw_str", ..) =>
           match macro_args[2] {
             @expr.Value::Str(text) => {
-              let metadata = doc_metadata_dict(ctx, ir, field_docs)
+              let metadata = doc_metadata_dict(
+                ctx,
+                ir,
+                field_docs,
+                always_include_fields~,
+              )
               let text_node = SyntaxTree::leaf("value", value=json_quote(text))
               return emit_tmp(
                 ctx,
@@ -5114,7 +5240,12 @@ fn compile_doc_string(
           SyntaxTree::leaf("value", value=json_quote(text)),
         ]),
       )
-      let metadata = doc_metadata_dict(ctx, ir, field_docs)
+      let metadata = doc_metadata_dict(
+        ctx,
+        ir,
+        field_docs,
+        always_include_fields~,
+      )
       return emit_tmp(
         ctx,
         ir,
@@ -5153,7 +5284,12 @@ fn compile_doc_string(
       Some(node) => emit_tmp(ctx, ir, node)
       None => SyntaxTree::leaf("value", value="\"\"")
     }
-    let metadata = doc_metadata_dict(ctx, ir, field_docs)
+    let metadata = doc_metadata_dict(
+      ctx,
+      ir,
+      field_docs,
+      always_include_fields~,
+    )
     return emit_tmp(
       ctx,
       ir,
@@ -5172,7 +5308,7 @@ fn compile_doc_string(
       [SyntaxTree::leaf("globalref", value="Core.svec"), ..parts],
     ),
   )
-  let metadata = doc_metadata_dict(ctx, ir, field_docs)
+  let metadata = doc_metadata_dict(ctx, ir, field_docs, always_include_fields~)
   emit_tmp(
     ctx,
     ir,
@@ -5187,9 +5323,16 @@ fn compile_doc_string(
 ///|
 fn doc_binding_name(definition : @expr.Value) -> String {
   match definition {
+    @expr.Value::Sym(name) => name
     @expr.Value::Expr(head="struct", args=[_, header, _])
-    | @expr.Value::Expr(head="struct", args=[header, _]) =>
-      canonical_binding_name(header).unwrap_or("")
+    | @expr.Value::Expr(head="struct", args=[header, _]) => {
+      let (name, _, _) = parse_type_header(header)
+      if name.is_empty() {
+        canonical_binding_name(header).unwrap_or("")
+      } else {
+        name
+      }
+    }
     @expr.Value::Expr(head="abstract", args=[spec])
     | @expr.Value::Expr(head="primitive", args=[spec, _]) => {
       let (name, _, _) = parse_type_header(spec)
@@ -5227,9 +5370,10 @@ fn doc_metadata_dict(
   ctx : LoweringContext,
   ir : LinearIR,
   field_docs : Array[(String, String)],
+  always_include_fields~ : Bool = false,
 ) -> SyntaxTree {
   let mut fields_pair : SyntaxTree? = None
-  if !field_docs.is_empty() {
+  if always_include_fields || !field_docs.is_empty() {
     let pairs : Array[SyntaxTree] = []
     for (name, text) in field_docs {
       pairs.push(
