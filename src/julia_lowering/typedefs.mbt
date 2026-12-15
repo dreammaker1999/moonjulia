@@ -268,6 +268,63 @@ fn struct_type_argument(
 let struct_closure_counter : Ref[Int32] = Ref(0)
 
 ///|
+/// 对应 JuliaLowering `_constructor_min_initialized`：扫描内部构造器中
+/// 的 `new(...)`，取所有构造路径里最少初始化的字段数；没有内部构造器
+/// 时为全部字段数。
+fn struct_min_initialized(
+  defs : Array[@expr.Value],
+  field_count : Int32,
+) -> Int32 {
+  let mut result = field_count
+  for def in defs {
+    let n = constructor_min_initialized(def)
+    if n < result {
+      result = n
+    }
+  }
+  result
+}
+
+///|
+fn constructor_min_initialized(value : @expr.Value) -> Int32 {
+  match value {
+    @expr.Value::Expr(head="call", args=children) =>
+      match new_call_type_args(children[0]) {
+        Some(_) => {
+          let has_splat = children[1:].any(fn(arg) -> Bool {
+            arg is @expr.Value::Expr(head="...", ..)
+          })
+          let n = if has_splat { 0x7fffffff } else { children.length() - 1 }
+          let mut min = n
+          for arg in children[1:] {
+            let inner = constructor_min_initialized(arg)
+            if inner < min {
+              min = inner
+            }
+          }
+          min
+        }
+        None => children_min_initialized(children)
+      }
+    @expr.Value::Expr(head=_, args=children) =>
+      children_min_initialized(children)
+    _ => 0x7fffffff
+  }
+}
+
+///|
+fn children_min_initialized(children : Array[@expr.Value]) -> Int32 {
+  let mut min = 0x7fffffff
+  for child in children {
+    let n = constructor_min_initialized(child)
+    if n < min {
+      min = n
+    }
+  }
+  min
+}
+
+///|
 fn compile_struct_definition(
   args : Array[@expr.Value],
   ctx : LoweringContext,
@@ -369,7 +426,7 @@ fn compile_struct_definition(
   }
   ctx.in_struct_type_info = false
   let field_types_svec = emit_tmp(ctx, ir, core_call("svec", field_type_nodes))
-  let min_initialized = field_names.length()
+  let min_initialized = struct_min_initialized(inner_defs, field_names.length())
   let info = emit_tmp(
     ctx,
     ir,

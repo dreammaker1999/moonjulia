@@ -8,12 +8,31 @@ pub fn lower_expr(value : @expr.Value) -> LinearIR {
 
 ///|
 pub fn lower_expr_with_source(value : @expr.Value, source : String) -> LinearIR {
+  lower_expr_with_source_info(value, source)
+}
+
+///|
+/// 同 `lower_expr_with_source`，但可指定语句在原始文件中的起始行与路径。
+/// 整文件逐语句 lowering 时，LineNumberNode 已由 parser 按 `first_line`
+/// 平移；这里主要供 toplevel 的 struct 默认构造器和 docstring 元数据使用。
+pub fn lower_expr_with_source_info(
+  value : @expr.Value,
+  source : String,
+  first_line~ : Int32 = 1,
+  filename~ : String = "",
+  flisp_compat~ : Bool = false,
+) -> LinearIR {
   let ctx = LoweringContext::new()
   ctx.source_text = source
+  ctx.source_first_line = first_line
+  ctx.source_filename = filename
+  ctx.flisp_compat = flisp_compat
   let ir = LinearIR::new()
+  ir.source_location = first_line
   lower_in_context(value, ctx, ir, true)
+  // 先确定 slot 显示编号，再由 finalize_labels 重写 IR 中的 slot 引用。
   ir.slot_header = ctx.slot_header()
-  finalize_labels(ir)
+  finalize_labels(ir, ctx=Some(ctx))
   ir
 }
 
@@ -443,8 +462,8 @@ fn emit_return_value(
     return
   }
   if ctx.handler_tokens.is_empty() {
-    emit_pop_exceptions_to(ctx, ir, 0)
     let result = if simple_atom { value } else { emit_tmp(ctx, ir, value) }
+    emit_pop_exceptions_to(ctx, ir, 0)
     ir.statements.push(SyntaxTree::node("return", [result]))
     return
   }
@@ -1010,14 +1029,21 @@ fn compile_expr(
         needs_value,
         in_tail_pos,
       )
-    @expr.Value::Expr(head="call", args=[@expr.Value::Sym("rethrow")]) =>
-      finish_value_expression(
-        SyntaxTree::node("call", [SyntaxTree::leaf("top", value="rethrow")]),
+    @expr.Value::Expr(head="call", args=[@expr.Value::Sym("rethrow")]) => {
+      // `rethrow()` 永不返回；仍需先发出 call，再由 return 清理异常栈。
+      let call = compile_call(
+        [@expr.Value::Sym("rethrow")],
         ctx,
         ir,
-        needs_value,
-        in_tail_pos,
+        true,
+        false,
       )
+      match call {
+        Some(node) =>
+          finish_value_expression(node, ctx, ir, needs_value, in_tail_pos)
+        None => None
+      }
+    }
     @expr.Value::Expr(head="call", args~) if args.length() >= 1 &&
       args[0] is @expr.Value::Sym("include") => {
       let result = compile_call(args, ctx, ir, needs_value, false)
@@ -1317,6 +1343,9 @@ fn compile_expr(
         needs_value,
         in_tail_pos,
       )
+    @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
+        macro_args, "@assert",
+      ) => compile_assert_macro(macro_args, ctx, ir, needs_value, in_tail_pos)
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
         macro_args, "@nospecialize",
       ) =>
@@ -1665,6 +1694,19 @@ fn compile_args(
   let compiled : Array[SyntaxTree] = []
   let mut inserted_override = false
   let mut saw_keyword = false
+  // 对应 JuliaLowering `compile_args`：只有全部参数都是简单参数时，
+  // 多次赋值的 slot 才能直接作为 call 参数；否则先复制到 SSA，保证
+  // 从左到右的求值语义。
+  let mut all_simple = true
+  for arg in args {
+    let simple = match arg {
+      @expr.Value::Expr(head="parameters", ..) => true
+      _ => expression_is_simple_arg(arg)
+    }
+    if !simple {
+      all_simple = false
+    }
+  }
   for arg_index in 0..<args.length() {
     let arg = args[arg_index]
     let is_positional = match arg {
@@ -1710,7 +1752,8 @@ fn compile_args(
           SyntaxTree::leaf("nothing"),
         )
     }
-    if is_valid_body_argument(ctx, value) {
+    if is_valid_body_argument(ctx, value) &&
+      call_arg_is_const_read(ctx, value, all_simple~) {
       compiled.push(value)
     } else if value.head == "ssavalue" {
       compiled.push(value)
@@ -1719,6 +1762,23 @@ fn compile_args(
     }
   }
   compiled
+}
+
+///|
+/// JuliaLowering `is_const_read_arg`：参数 slot 恒视为单次赋值；普通
+/// local 只有在本语句之前恰好赋值一次时，才可跨越可能有副作用的调用
+/// 直接读取。`all_simple` 时所有参数都无副作用，可放宽。
+fn call_arg_is_const_read(
+  ctx : LoweringContext,
+  value : SyntaxTree,
+  all_simple~ : Bool,
+) -> Bool {
+  if all_simple || value.head != "slot" {
+    return true
+  }
+  let id = slot_id_of(value)
+  let assignments = ctx.slot_assignment_count.get(id).unwrap_or(0)
+  ctx.slot_argument.get(id).unwrap_or(false) || assignments <= 1
 }
 
 ///|
@@ -1897,6 +1957,11 @@ fn convert_new_value(
 ) -> SyntaxTree {
   let tmp = ctx.new_named_internal_slot("")
   let id = slot_id_of(tmp)
+  // 标记为构造器字段转换槽，供 slot header 排在普通局部之前。
+  ctx.set_slot_type(id, @expr.Value::Sym("#convert_tmp"))
+  if !ctx.ctor_convert_temp_ids.contains(id) {
+    ctx.ctor_convert_temp_ids.push(id)
+  }
   if !ctx.new_splat_conversion {
     ctx.ctor_new_temps.push(tmp)
   }
@@ -3287,12 +3352,11 @@ fn compile_local_assignment_untyped(
       compiled_rhs
     } else if direct_atom && !ssa_binding {
       emit_tmp(ctx, ir, compiled_rhs)
-    } else if is_valid_local_rvalue(compiled_rhs) {
-      if compiled_rhs.head == "call" {
-        emit_tmp(ctx, ir, compiled_rhs)
-      } else {
-        compiled_rhs
-      }
+    } else if is_valid_local_rvalue(compiled_rhs) &&
+      !ctx.default_assignment_names.contains(name) {
+      // JuliaLowering `is_valid_ir_rvalue`：普通 slot 可直接持有
+      // call/new/isdefined 等表达式的结果，无需先产生 SSA 临时值。
+      compiled_rhs
     } else {
       emit_tmp(ctx, ir, compiled_rhs)
     }
@@ -3459,6 +3523,12 @@ fn compile_let(
   box_bindings~ : Bool = true,
 ) -> SyntaxTree? {
   let capture_boxes = box_bindings && let_contains_global_function(body)
+  let early_box_names : Array[String] = []
+  if capture_boxes {
+    // 槽尚未建立，先按名字收集；绑定声明后再写入 closure_boxed_ids。
+    collect_let_function_assigned_names(body, early_box_names)
+    predeclare_let_capture_boxes(body, ctx)
+  }
   let previous_outer = ctx.outer_ctx
   if capture_boxes {
     ctx.outer_ctx = Some(ctx)
@@ -3489,12 +3559,24 @@ fn compile_let(
     @expr.Value::Expr(head="block", args~) =>
       for binding in args {
         compile_let_binding(
-          binding, ctx, ir, prepare_body_locals, box_bindings, capture_boxes,
+          binding,
+          ctx,
+          ir,
+          prepare_body_locals,
+          box_bindings,
+          capture_boxes,
+          early_box_names~,
         )
       }
     _ =>
       compile_let_binding(
-        bindings, ctx, ir, prepare_body_locals, box_bindings, capture_boxes,
+        bindings,
+        ctx,
+        ir,
+        prepare_body_locals,
+        box_bindings,
+        capture_boxes,
+        early_box_names~,
       )
   }
   prepare_body_locals()
@@ -3541,6 +3623,33 @@ fn predeclare_let_function_names(
 }
 
 ///|
+/// 收集 let body 中被嵌套函数重新赋值的外层名字（包括 `global f()=...`
+/// 形式）。此时绑定槽可能尚未建立，因此先返回名字而非 id。
+fn collect_let_function_assigned_names(
+  body : @expr.Value,
+  names : Array[String],
+) -> Unit {
+  let stmts = without_line_values(body)
+  for stmt in stmts {
+    let unwrapped = match stmt {
+      @expr.Value::Expr(head="global" | "local", args=[inner]) => inner
+      _ => stmt
+    }
+    let fn_body = match unwrapped {
+      @expr.Value::Expr(head="function", args=[_, fn_body]) => Some(fn_body)
+      @expr.Value::Expr(head="=", args=[sig, fn_body]) if is_function_definition(
+          unwrapped,
+        ) => Some(fn_body)
+      _ => None
+    }
+    match fn_body {
+      Some(fn_body) => collect_closure_assigned_names(fn_body, names)
+      None => ()
+    }
+  }
+}
+
+///|
 fn compile_let_binding(
   binding : @expr.Value,
   ctx : LoweringContext,
@@ -3548,6 +3657,7 @@ fn compile_let_binding(
   prepare_body_locals : () -> Unit,
   box_bindings : Bool,
   capture_boxes : Bool,
+  early_box_names~ : Array[String] = [],
 ) -> Unit {
   if is_function_definition(binding) {
     let (sig, body) = match binding {
@@ -3650,6 +3760,12 @@ fn compile_let_binding(
               // 同名绑定时必须新建 slot，RHS 已在声明前编译。
               let id = ctx.declare_slot(name, always_defined=true, fresh=true)
               ctx.mark_slot_ssa_binding(id)
+              if early_box_names.contains(name) {
+                ctx.closure_boxed_ids.set(id, true)
+              }
+              if !ctx.let_binding_ids.contains(id) {
+                ctx.let_binding_ids.push(id)
+              }
               match lhs {
                 @expr.Value::Expr(head="::", args=[_, ty]) => {
                   ctx.set_slot_type(id, ty)
@@ -3671,7 +3787,12 @@ fn compile_let_binding(
                 }
                 _ => {
                   let slot = ctx.slot_ref(name, id)
-                  if capture_boxes || (box_bindings && ctx.outer_ctx is Some(_)) {
+                  let needs_box = (
+                      capture_boxes ||
+                      (box_bindings && ctx.outer_ctx is Some(_))
+                    ) &&
+                    ctx.closure_boxed_ids.get(id).unwrap_or(false)
+                  if needs_box {
                     ir.statements.push(
                       SyntaxTree::node("=", [slot, core_call("Box", [])]),
                     )
@@ -5059,6 +5180,11 @@ fn doc_binding_name(definition : @expr.Value) -> String {
     @expr.Value::Expr(head="struct", args=[_, header, _])
     | @expr.Value::Expr(head="struct", args=[header, _]) =>
       canonical_binding_name(header).unwrap_or("")
+    @expr.Value::Expr(head="abstract", args=[spec])
+    | @expr.Value::Expr(head="primitive", args=[spec, _]) => {
+      let (name, _, _) = parse_type_header(spec)
+      name
+    }
     _ =>
       match struct_def_signature(definition) {
         Some(sig) =>
@@ -5128,14 +5254,16 @@ fn doc_metadata_dict(
       ),
     )
   }
+  let path_pair = ":path => " + json_quote(ctx.source_filename)
+  let line_pair = ":linenumber => " + ctx.source_first_line.to_string()
   if fields_pair is None {
     emit_tmp(
       ctx,
       ir,
       SyntaxTree::node("call", [
         SyntaxTree::leaf("top", value="Dict{Symbol, Any}"),
-        SyntaxTree::leaf("value", value=":path => \"\""),
-        SyntaxTree::leaf("value", value=":linenumber => 1"),
+        SyntaxTree::leaf("value", value=path_pair),
+        SyntaxTree::leaf("value", value=line_pair),
         SyntaxTree::leaf("value", value=":module => " + ctx.module_name),
       ]),
     )
@@ -5145,8 +5273,8 @@ fn doc_metadata_dict(
       ir,
       SyntaxTree::node("call", [
         SyntaxTree::leaf("top", value="Dict{Symbol, Any}"),
-        SyntaxTree::leaf("value", value=":path => \"\""),
-        SyntaxTree::leaf("value", value=":linenumber => 1"),
+        SyntaxTree::leaf("value", value=path_pair),
+        SyntaxTree::leaf("value", value=line_pair),
         SyntaxTree::leaf("value", value=":module => " + ctx.module_name),
         fields_pair.unwrap_or(SyntaxTree::leaf("nothing")),
       ]),
@@ -5194,11 +5322,11 @@ fn doc_signature_type(
   ctx : LoweringContext,
   ir : LinearIR,
 ) -> SyntaxTree {
-  let is_struct = match definition {
-    @expr.Value::Expr(head="struct", ..) => true
+  let is_type_definition = match definition {
+    @expr.Value::Expr(head="struct" | "abstract" | "primitive", ..) => true
     _ => false
   }
-  if is_struct {
+  if is_type_definition {
     let union = emit_tmp(ctx, ir, global_node(ctx, "Union"))
     return emit_tmp(ctx, ir, core_call("apply_type", [union]))
   }

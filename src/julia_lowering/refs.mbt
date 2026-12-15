@@ -71,15 +71,33 @@ fn compile_ref_assignment(
       None
     }
   } else {
-    let components = prepare_ref_components(args, ctx, ir, defer_indices=true)
+    // 不含 begin/end 的普通 setindex!：JuliaLowering 先求值并保存 RHS，
+    // 再求值被索引对象与下标。含 begin/end 时必须先冻结数组以计算
+    // firstindex/lastindex，保持“组件先于 RHS”的既有顺序。
+    let needs_array_freeze = args.any(fn(arg) {
+      expression_mentions_beginend(arg)
+    })
+    let components = if needs_array_freeze {
+      Some(prepare_ref_components(args, ctx, ir, defer_indices=true))
+    } else {
+      None
+    }
     let rhs_value = match compile_value(rhs, ctx, ir, true, false) {
       Some(node) => node
       None => SyntaxTree::leaf("nothing")
     }
-    let rhs_node = if is_valid_body_argument(ctx, rhs_value) {
-      rhs_value
+    let rhs_node = if needs_array_freeze {
+      if is_valid_body_argument(ctx, rhs_value) {
+        rhs_value
+      } else {
+        emit_tmp(ctx, ir, rhs_value)
+      }
     } else {
       emit_tmp(ctx, ir, rhs_value)
+    }
+    let components = match components {
+      Some(c) => c
+      None => prepare_ref_components(args, ctx, ir, defer_indices=true)
     }
     emit_prepared_ref_setindex(components, rhs_node, ctx, ir)
     if in_tail_pos {

@@ -123,16 +123,18 @@ fn compile_ccall(
   let raw_any : Array[Bool] = []
   for arg_type in expanded_types {
     let ty_node = match arg_type {
-      @expr.Value::Sym("Any") => SyntaxTree::leaf("core", value="Any")
-      _ => compile_type_expression(arg_type, ctx, ir)
+      @expr.Value::Sym("Any") =>
+        emit_tmp(ctx, ir, SyntaxTree::leaf("core", value="Any"))
+      _ => {
+        let compiled = compile_type_expression(arg_type, ctx, ir)
+        if compiled.head == "ssavalue" || is_valid_body_argument(ctx, compiled) {
+          compiled
+        } else {
+          emit_tmp(ctx, ir, compiled)
+        }
+      }
     }
-    let arg = if ty_node.head == "ssavalue" ||
-      is_valid_body_argument(ctx, ty_node) {
-      ty_node
-    } else {
-      emit_tmp(ctx, ir, ty_node)
-    }
-    type_nodes.push(emit_tmp(ctx, ir, arg))
+    type_nodes.push(ty_node)
     raw_any.push(
       match arg_type {
         @expr.Value::Sym("Any") => true
@@ -147,14 +149,12 @@ fn compile_ccall(
       SyntaxTree::leaf("nothing"),
     )
     if i < raw_any.length() && raw_any[i] {
-      let arg_node = if compiled.head == "globalref" || compiled.head == "slot" {
-        emit_tmp(ctx, ir, compiled)
-      } else if is_valid_body_argument(ctx, compiled) {
-        compiled
+      // `Any` 参数无需转换；全局引用先物化，slot/字面量直接传递。
+      if compiled.head == "globalref" {
+        cconverted.push(emit_tmp(ctx, ir, compiled))
       } else {
-        emit_tmp(ctx, ir, compiled)
+        cconverted.push(compiled)
       }
-      cconverted.push(arg_node)
     } else {
       let type_node = type_nodes[i]
       let arg_node = if is_valid_body_argument(ctx, compiled) {
@@ -195,16 +195,14 @@ fn compile_ccall(
   }
   let expanded_type_nodes : Array[SyntaxTree] = []
   for ty in expanded_types {
-    match ty {
-      @expr.Value::Sym("Any") =>
-        expanded_type_nodes.push(SyntaxTree::leaf("core", value="Any"))
-      _ => expanded_type_nodes.push(compile_type_expression(ty, ctx, ir))
-    }
+    expanded_type_nodes.push(
+      compile_static_type_expression(ty, ctx, any_as_core=true),
+    )
   }
   let foreign_args = [
     function_node,
     SyntaxTree::node("static_eval", [
-      compile_type_expression(return_type, ctx, ir),
+      compile_static_type_expression(return_type, ctx),
     ]),
     SyntaxTree::node("static_eval", [core_call("svec", expanded_type_nodes)]),
     SyntaxTree::leaf(

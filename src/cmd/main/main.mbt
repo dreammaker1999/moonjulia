@@ -321,6 +321,7 @@ fn main {
       // tools/record_lowering_cases.jl). Emits one base64 IR/status per line,
       // in the same order, so the Python runner can diff without splitting.
       let mut current_case_file = ""
+      let mut current_source_group = ""
       for line in text.split("\n") {
         if line.trim().is_empty() {
           continue
@@ -332,11 +333,40 @@ fn main {
         }
         if fields[0] != current_case_file {
           current_case_file = fields[0].to_string()
-          @julia_lowering.reset_lowering_counters()
+          // 官方黄金用例每个 `file` 都使用新的 TestMod；整文件录制只有
+          // 一个跨所有文件共享的 TestMod（第 10 列存在），模块唯一编号
+          // 在整批录制中持续递增，因此只在进程开始时清零。
+          let source_group = if fields.length() > 9 {
+            "__whole_file_session__"
+          } else {
+            current_case_file
+          }
+          if source_group != current_source_group {
+            current_source_group = source_group
+            @julia_lowering.reset_lowering_counters()
+          }
         }
         let input = decode_b64_field(fields[6])
         let preamble = decode_b64_field(fields[5])
-        match @julia_lowering.parse_source_value(input, version~) {
+        let start_line = if fields.length() > 8 {
+          @string.parse_int(fields[8]) catch {
+            _ => 1
+          }
+        } else {
+          1
+        }
+        let filename = if fields.length() > 9 {
+          fields[9].to_string().trim_end().to_owned()
+        } else {
+          ""
+        }
+        match
+          @julia_lowering.parse_source_value(
+            input,
+            filename~,
+            first_line=start_line,
+            version~,
+          ) {
           None => println(@base64.encode(@utf8.encode("PARSE_ERROR")))
           Some(value) => {
             let static_macros = @julia_lowering.StaticMacroEnvironment::new()
@@ -361,11 +391,27 @@ fn main {
             }
             let rendered = if diags.is_empty() {
               @julia_lowering.print_ir(
-                @julia_lowering.lower_expr_with_source(statement, input),
+                @julia_lowering.lower_expr_with_source_info(
+                  statement,
+                  input,
+                  first_line=start_line,
+                  filename~,
+                  flisp_compat=fields.length() > 9,
+                ),
                 method_filter=decode_b64_field(fields[3]),
               )
             } else {
-              @julia_lowering.render_lowering_diagnostic(diags[0], input)
+              let rendered = @julia_lowering.render_lowering_diagnostic(
+                diags[0],
+                input,
+              )
+              // 整文件录制器捕获 lower() 异常并加 `LOWER_ERROR: ` 前缀；
+              // 官方黄金用例则直接比较诊断渲染文本。
+              if fields.length() > 9 {
+                "LOWER_ERROR: " + rendered
+              } else {
+                rendered
+              }
             }
             println(@base64.encode(@utf8.encode(rendered)))
           }

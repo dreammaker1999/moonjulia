@@ -69,6 +69,9 @@ pub struct LoweringContext {
   mut ctor_typevar_names : Array[String]
   mut ctor_pending_count : Int32
   ctor_typevar_local_ids : Array[Int32]
+  ctor_convert_temp_ids : Array[Int32]
+  // let 绑定在 desugaring 阶段已分配 binding id，早于 RHS 线性化临时槽。
+  let_binding_ids : Array[Int32]
   ctor_new_temps : Array[SyntaxTree]
   mut new_splat_conversion : Bool
   // 正在解析 struct 字段类型时，core.apply_type 需改为
@@ -77,6 +80,11 @@ pub struct LoweringContext {
   mut in_typegroup_def : Bool
   mut source_text : String
   source_line_offset : Int32
+  // 当前语句在原始文件中的起始行与文件名（整文件对拍时由 TSV 传入）。
+  mut source_first_line : Int32
+  mut source_filename : String
+  // 旧 flisp 兼容 edition：宏定义注入 __source__/__module__。
+  mut flisp_compat : Bool
   // 正在降级的索引上下文，供分支内部的 begin/end 读取数组维度。
   mut index_array : SyntaxTree?
   mut index_position : Int32
@@ -157,12 +165,17 @@ pub fn LoweringContext::new(
     ctor_typevar_names: [],
     ctor_pending_count: 0,
     ctor_typevar_local_ids: [],
+    ctor_convert_temp_ids: [],
+    let_binding_ids: [],
     ctor_new_temps: [],
     new_splat_conversion: false,
     in_struct_type_info: false,
     in_typegroup_def: false,
     source_text: "",
     source_line_offset: 0,
+    source_first_line: 1,
+    source_filename: "",
+    flisp_compat: false,
     index_array: None,
     index_position: 1,
     index_count: 1,
@@ -396,10 +409,24 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
   for id in self.slot_argument_order {
     ordered_ids.push(id)
   }
+  let ctor_temp_ids = self.ctor_convert_temp_ids
+  for temp_id in ctor_temp_ids {
+    if !ordered_ids.contains(temp_id) {
+      ordered_ids.push(temp_id)
+    }
+  }
+  for i in 0..<self.slots.length() {
+    let id = i + 1
+    if self.let_binding_ids.contains(id) && !ordered_ids.contains(id) {
+      ordered_ids.push(id)
+    }
+  }
   for i in 0..<self.slots.length() {
     let id = i + 1
     if !self.slot_argument.get(id).unwrap_or(false) &&
       !self.ctor_typevar_local_ids.contains(id) &&
+      !ctor_temp_ids.contains(id) &&
+      !self.let_binding_ids.contains(id) &&
       !self.slot_type_is_convert_tmp(id) {
       ordered_ids.push(id)
     }
@@ -409,6 +436,7 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
     let id = i + 1
     if !self.slot_argument.get(id).unwrap_or(false) &&
       !self.ctor_typevar_local_ids.contains(id) &&
+      !ordered_ids.contains(id) &&
       self.slot_type_is_convert_tmp(id) {
       ordered_ids.push(id)
     }
@@ -639,11 +667,11 @@ fn LoweringContext::constant_value(value : @expr.Value) -> SyntaxTree? {
     @expr.Value::UInt8(i) =>
       Some(SyntaxTree::leaf("value", value=format_julia_uint8(i.to_int())))
     @expr.Value::UInt16(i) =>
-      Some(SyntaxTree::leaf("value", value="0x" + i.to_string()))
+      Some(SyntaxTree::leaf("value", value="0x" + i.to_string(radix=16)))
     @expr.Value::UInt32(i) =>
-      Some(SyntaxTree::leaf("value", value="0x" + i.to_string()))
+      Some(SyntaxTree::leaf("value", value="0x" + i.to_string(radix=16)))
     @expr.Value::UInt64(i) =>
-      Some(SyntaxTree::leaf("value", value="0x" + i.to_string()))
+      Some(SyntaxTree::leaf("value", value="0x" + i.to_string(radix=16)))
     @expr.Value::Float64(f) =>
       Some(SyntaxTree::leaf("value", value=format_julia_float(f)))
     @expr.Value::Float32(f) =>
@@ -1016,9 +1044,31 @@ fn char_repr(bits : UInt32) -> String {
     "'\\v'"
   } else if cp >= 32 && cp != 127 {
     "'" + Char::from_int(cp).to_string() + "'"
+  } else if cp == 0 {
+    "'\\0'"
+  } else if cp <= 0xff {
+    let hex = "0123456789abcdef"
+    "'\\x" +
+    hex.get_char(cp / 16).unwrap_or('0').to_string() +
+    hex.get_char(cp % 16).unwrap_or('0').to_string() +
+    "'"
+  } else if cp <= 0xffff {
+    "'\\u" + int_hex_fixed(cp, 4) + "'"
   } else {
-    @expr.serialize(@expr.Value::Char(bits))
+    "'\\U" + int_hex_fixed(cp, 8) + "'"
   }
+}
+
+///|
+fn int_hex_fixed(value : Int32, digits : Int32) -> String {
+  let hex = "0123456789abcdef"
+  let mut out = ""
+  let mut v = value
+  for _ in 0..<digits {
+    out = hex.get_char(v % 16).unwrap_or('0').to_string() + out
+    v /= 16
+  }
+  out
 }
 
 ///|
@@ -1035,6 +1085,7 @@ fn json_quote(text : String) -> String {
       '\n' => out.write_string("\\n")
       '\r' => out.write_string("\\r")
       '\t' => out.write_string("\\t")
+      '\u{1b}' => out.write_string("\\e")
       _ => {
         let cp = c.to_int()
         if cp >= 0xF0000 && cp <= 0xF00FF {

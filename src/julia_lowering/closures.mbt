@@ -989,8 +989,19 @@ fn predeclare_let_capture_boxes(
   // 中已先定义的函数仍可作为普通字段捕获。
   let fn_names : Array[String] = []
   for stmt in stmts {
-    match stmt {
+    let unwrapped = match stmt {
+      @expr.Value::Expr(head="global" | "local", args=[inner]) => inner
+      _ => stmt
+    }
+    match unwrapped {
       @expr.Value::Expr(head="function", args=[sig, _]) =>
+        match function_name(sig) {
+          Some(name) if !fn_names.contains(name) => fn_names.push(name)
+          _ => ()
+        }
+      @expr.Value::Expr(head="=", args=[sig, _]) if is_function_definition(
+          unwrapped,
+        ) =>
         match function_name(sig) {
           Some(name) if !fn_names.contains(name) => fn_names.push(name)
           _ => ()
@@ -1000,8 +1011,20 @@ fn predeclare_let_capture_boxes(
   }
   let seen_names : Array[String] = []
   for stmt in stmts {
-    match stmt {
-      @expr.Value::Expr(head="function", args=[sig, fn_body]) => {
+    let unwrapped = match stmt {
+      @expr.Value::Expr(head="global" | "local", args=[inner]) => inner
+      _ => stmt
+    }
+    let function_parts = match unwrapped {
+      @expr.Value::Expr(head="function", args=[sig, fn_body]) =>
+        Some((sig, fn_body))
+      @expr.Value::Expr(head="=", args=[sig, fn_body]) if is_function_definition(
+          unwrapped,
+        ) => Some((sig, fn_body))
+      _ => None
+    }
+    match function_parts {
+      Some((sig, fn_body)) => {
         match function_name(sig) {
           Some(name) => if !seen_names.contains(name) { seen_names.push(name) }
           None => ()
@@ -1020,6 +1043,9 @@ fn predeclare_let_capture_boxes(
           }
         }
         let assigned : Array[String] = []
+        if !is_function_definition(stmt) {
+          collect_closure_assigned_names(stmt, assigned)
+        }
         collect_closure_assigned_names(fn_body, assigned)
         for name in assigned {
           match ctx.lookup_slot(name) {
@@ -1595,6 +1621,11 @@ fn collect_closure_assigned_names(
 ) -> Unit {
   match value {
     @expr.Value::Expr(head="=", args=[lhs, rhs]) => {
+      collect_assigned_lhs_names(lhs, names)
+      collect_closure_assigned_names(rhs, names)
+    }
+    @expr.Value::Expr(head=h, args=[lhs, rhs]) if is_updating_assignment(h) &&
+      !h.has_prefix(".") => {
       collect_assigned_lhs_names(lhs, names)
       collect_closure_assigned_names(rhs, names)
     }

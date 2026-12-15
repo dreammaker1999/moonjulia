@@ -1085,21 +1085,6 @@ fn compile_single_method(
       constructor_type_arg is Some(_) || old_style_curly_callee
     ) &&
     !is_constructor_signature
-  let old_style_type = if old_style_curly_callee &&
-    !is_constructor_signature &&
-    constructor_type_arg is None {
-    match function_call_signature(sig) {
-      Some(@expr.Value::Expr(head="call", args=[callee, ..])) =>
-        Some(compile_type_expression(callee, ctx, ir))
-      _ => None
-    }
-  } else {
-    None
-  }
-  let effective_constructor_type_arg = match old_style_type {
-    Some(node) => Some(node)
-    None => constructor_type_arg
-  }
   let is_callable = match function_call_signature(sig) {
     Some(@expr.Value::Expr(head="call", args=[callee, ..])) =>
       match callee {
@@ -1182,6 +1167,23 @@ fn compile_single_method(
         }
       }
     }
+  }
+  // 旧式 `VecElement{T}(...)` 的类型表达式必须在 where 的 TypeVar
+  // 创建之后再编译，此时 `T` 才能解析为对应的 SSA。
+  let old_style_type = if old_style_curly_callee &&
+    !is_constructor_signature &&
+    constructor_type_arg is None {
+    match function_call_signature(sig) {
+      Some(@expr.Value::Expr(head="call", args=[callee, ..])) =>
+        Some(compile_type_expression(callee, ctx, ir))
+      _ => None
+    }
+  } else {
+    None
+  }
+  let effective_constructor_type_arg = match old_style_type {
+    Some(node) => Some(node)
+    None => constructor_type_arg
   }
 
   let child_ctx = LoweringContext::new(module_name=ctx.module_name)
@@ -1461,15 +1463,23 @@ fn compile_single_method(
       }
     }
   }
-  if is_constructor && outer_ctx is Some(outer) {
+  if outer_ctx is Some(outer) {
     for name in outer.captured_names {
       child_ctx.initialized_captures.set(name, true)
     }
     for i in 0..<outer.slots.length() {
       let name = outer.slots[i]
       let id = i + 1
-      if outer.slot_ssa_binding.get(id).unwrap_or(false) &&
-        !outer.closure_boxed_ids.get(id).unwrap_or(false) {
+      // 已确定初始化且不需要 Box 的 SSA/let 绑定，被普通方法捕获时
+      // 可直接读取 captured_local，无需 isdefined/newvar 检查。
+      if !outer.closure_boxed_ids.get(id).unwrap_or(false) &&
+        (
+          outer.slot_ssa_binding.get(id).unwrap_or(false) ||
+          (
+            outer.slot_always_defined.get(id).unwrap_or(false) &&
+            !outer.closure_undef_ids.contains(name)
+          )
+        ) {
         child_ctx.initialized_captures.set(name, true)
       }
     }

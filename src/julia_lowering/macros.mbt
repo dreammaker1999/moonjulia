@@ -1,7 +1,10 @@
 ///|
 /// 宏定义在 desugaring 中等价于带 `__context__::Base.MacroContext`
 /// 首参数的 `@name` 函数。对应 `expand_macro_def`。
-fn macro_definition_signature(sig : @expr.Value) -> @expr.Value {
+fn macro_definition_signature(
+  sig : @expr.Value,
+  ctx : LoweringContext,
+) -> @expr.Value {
   match sig {
     @expr.Value::Expr(head="call", args=call_args) if call_args.length() >= 1 => {
       let callee = call_args[0]
@@ -9,13 +12,41 @@ fn macro_definition_signature(sig : @expr.Value) -> @expr.Value {
         @expr.Value::Sym(name) => @expr.Value::Sym("@" + name)
         _ => callee
       }
-      let context_arg = @expr.Value::Expr(head="::", args=[
-        @expr.Value::Sym("__context__"),
-        @expr.Value::Global(mod="Base", name="MacroContext"),
-      ])
-      let args : Array[@expr.Value] = [macro_callee, context_arg]
-      for arg in call_args[1:] {
+      let injected : Array[@expr.Value] = if ctx.flisp_compat {
+        [
+          @expr.Value::Expr(head="::", args=[
+            @expr.Value::Sym("__source__"),
+            @expr.Value::Global(mod="Core", name="LineNumberNode"),
+          ]),
+          @expr.Value::Expr(head="::", args=[
+            @expr.Value::Sym("__module__"),
+            @expr.Value::Global(mod="Core", name="Module"),
+          ]),
+        ]
+      } else {
+        [
+          @expr.Value::Expr(head="::", args=[
+            @expr.Value::Sym("__context__"),
+            @expr.Value::Global(mod="Base", name="MacroContext"),
+          ]),
+        ]
+      }
+      let args : Array[@expr.Value] = [macro_callee]
+      for arg in injected {
         args.push(arg)
+      }
+      for arg in call_args[1:] {
+        // flisp 兼容宏定义对所有用户参数施加 @nospecialize；注入的
+        // __source__/__module__ 不在此列。
+        let wrapped = if ctx.flisp_compat {
+          @expr.Value::Expr(head="macrocall", args=[
+            @expr.Value::Sym("@nospecialize"),
+            arg,
+          ])
+        } else {
+          arg
+        }
+        args.push(wrapped)
       }
       @expr.Value::Expr(head="call", args~)
     }
@@ -33,7 +64,7 @@ fn compile_macro_definition(
   needs_value : Bool,
   in_tail_pos : Bool,
 ) -> SyntaxTree? {
-  let macro_sig = macro_definition_signature(sig)
+  let macro_sig = macro_definition_signature(sig, ctx)
   let name = function_name(macro_sig).unwrap_or("@macro")
   let declaration = core_call("define_method", [
     SyntaxTree::leaf("value", value=ctx.module_name),
@@ -53,7 +84,7 @@ fn compile_macro_definition(
       true,
       None,
       false,
-      source_location=Some(1),
+      source_location=Some(ctx.source_first_line),
     ),
   )
   ir.statements.push(SyntaxTree::leaf("latestworld"))
@@ -485,4 +516,121 @@ fn parse_cmd_expr(text : String) -> @expr.Value? {
     None => ()
   }
   None
+}
+
+///|
+/// Base `@assert cond [msg]` 的内建展开：
+/// `cond ? nothing : throw(AssertionError(msg))`。
+fn compile_assert_macro(
+  macro_args : Array[@expr.Value],
+  ctx : LoweringContext,
+  ir : LinearIR,
+  needs_value : Bool,
+  in_tail_pos : Bool,
+) -> SyntaxTree? {
+  let payload = macro_payload(macro_args)
+  if payload.is_empty() {
+    return None
+  }
+  let cond = payload[0]
+  let message = if payload.length() > 1 {
+    match payload[1] {
+      @expr.Value::Str(text) => @expr.Value::Str(text)
+      other => @expr.Value::Str(julia_assert_source(other))
+    }
+  } else {
+    @expr.Value::Str(julia_assert_source(cond))
+  }
+  let assertion_error = @expr.Value::Sym("Base.AssertionError")
+  let thrown = @expr.Value::Expr(head="call", args=[
+    @expr.Value::Sym("Base.throw"),
+    @expr.Value::Expr(head="call", args=[assertion_error, message]),
+  ])
+  let expansion = @expr.Value::Expr(head="if", args=[
+    cond,
+    @expr.Value::Expr(head="block", args=[]),
+    thrown,
+  ])
+  compile_value(expansion, ctx, ir, needs_value, in_tail_pos)
+}
+
+///|
+/// 断言消息使用表达式源码文本；这里覆盖 Base 中常见的比较、运算、
+/// 属性访问与调用形式，空白按 Julia 风格归一化。
+fn julia_assert_source(value : @expr.Value) -> String {
+  match value {
+    @expr.Value::Sym(name) => name
+    @expr.Value::Str(text) => "\"" + text + "\""
+    @expr.Value::Char(cp) => "'" + Char::from_int(cp.to_int()).to_string() + "'"
+    @expr.Value::Bool(v) => if v { "true" } else { "false" }
+    @expr.Value::Quote(inner) => ":" + julia_assert_source(inner)
+    @expr.Value::Expr(head=".", args=[base, @expr.Value::Quote(name)]) =>
+      julia_assert_source(base) + "." + julia_assert_source(name)
+    @expr.Value::Expr(head=".", args=[base, name]) =>
+      julia_assert_source(base) + "." + julia_assert_source(name)
+    @expr.Value::Expr(head="call", args=[@expr.Value::Sym(op), lhs, rhs]) if op ==
+      "≤" ||
+      op == "≥" ||
+      op == "===" ||
+      op == "!==" ||
+      op == "==" ||
+      op == "!=" ||
+      op == "<" ||
+      op == ">" ||
+      op == "<=" ||
+      op == ">=" ||
+      op == "+" ||
+      op == "-" ||
+      op == "*" ||
+      op == "/" ||
+      op == "÷" ||
+      op == "%" ||
+      op == "&&" ||
+      op == "||" ||
+      op == "|" ||
+      op == "&" ||
+      op == "⊻" ||
+      op == "=>" ||
+      op == ":" =>
+      julia_assert_source(lhs) + " " + op + " " + julia_assert_source(rhs)
+    @expr.Value::Expr(head=op, args=[lhs, rhs]) if op == "≤" ||
+      op == "≥" ||
+      op == "===" ||
+      op == "!==" ||
+      op == "==" ||
+      op == "!=" ||
+      op == "<" ||
+      op == ">" ||
+      op == "<=" ||
+      op == ">=" ||
+      op == "+" ||
+      op == "-" ||
+      op == "*" ||
+      op == "/" ||
+      op == "÷" ||
+      op == "%" ||
+      op == "&&" ||
+      op == "||" ||
+      op == "|" ||
+      op == "&" ||
+      op == "⊻" ||
+      op == "=>" ||
+      op == ":" =>
+      julia_assert_source(lhs) + " " + op + " " + julia_assert_source(rhs)
+    @expr.Value::Expr(head="call", args=[callee]) =>
+      julia_assert_source(callee) + "()"
+    @expr.Value::Expr(head="call", args=[callee, .. rest]) =>
+      julia_assert_source(callee) +
+      "(" +
+      rest.map(julia_assert_source).join(", ") +
+      ")"
+    @expr.Value::Expr(head="ref", args=[base, .. indices]) =>
+      julia_assert_source(base) +
+      "[" +
+      indices.map(julia_assert_source).join(", ") +
+      "]"
+    @expr.Value::Expr(head="tuple", args~) =>
+      "(" + args.map(julia_assert_source).join(", ") + ")"
+    _ => @expr.serialize(value)
+  }
 }

@@ -856,6 +856,53 @@ fn collect_where_specs(
 }
 
 ///|
+/// 生成 `static_eval(...)` 内联的类型表达式，不向 IR 写临时 SSA。
+fn compile_static_type_expression(
+  value : @expr.Value,
+  ctx : LoweringContext,
+  any_as_core~ : Bool = false,
+) -> SyntaxTree {
+  match value {
+    @expr.Value::Sym("Any") =>
+      if any_as_core || !ctx.in_function_method {
+        SyntaxTree::leaf("core", value="Any")
+      } else {
+        global_node(ctx, "Any")
+      }
+    @expr.Value::Global(mod=mod_name, name~) =>
+      if mod_name == "Core" {
+        SyntaxTree::leaf("core", value=name)
+      } else if mod_name == "Base" && name == "MacroContext" {
+        SyntaxTree::leaf("value", value="Base.MacroContext")
+      } else {
+        global_node(
+          ctx,
+          if mod_name == ctx.module_name || mod_name == "Base" {
+            name
+          } else {
+            mod_name + "." + name
+          },
+        )
+      }
+    @expr.Value::Sym(name) =>
+      match ctx.typevar_value(name) {
+        Some(node) => node
+        None => global_node(ctx, name)
+      }
+    @expr.Value::Expr(head="curly", args=[base, .. type_args]) => {
+      let children = [compile_static_type_expression(base, ctx, any_as_core~)]
+      for arg in type_args {
+        children.push(compile_static_type_expression(arg, ctx, any_as_core~))
+      }
+      core_call("apply_type", children)
+    }
+    @expr.Value::Expr(head="...", args=[inner]) =>
+      compile_static_type_expression(inner, ctx, any_as_core~)
+    _ => SyntaxTree::leaf("value", value=@expr.serialize(value))
+  }
+}
+
+///|
 /// 方法签名中的类型表达式复用已创建的 TypeVar，而不是再次读取全局名。
 fn compile_type_expression(
   value : @expr.Value,
@@ -868,6 +915,9 @@ fn compile_type_expression(
     @expr.Value::Global(mod=mod_name, name~) =>
       if mod_name == "Base" && name == "MacroContext" {
         SyntaxTree::leaf("value", value="Base.MacroContext")
+      } else if mod_name == "Core" &&
+        (name == "LineNumberNode" || name == "Module") {
+        SyntaxTree::leaf("core", value=name)
       } else {
         global_node(
           ctx,
