@@ -1,0 +1,89 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/expr"
+
+// Values
+pub fn deserialize(String) -> Result[Value, String]
+
+pub fn float_literal_overflows(String, float32~ : Bool) -> Bool
+
+pub fn float_literal_underflows(String, float32~ : Bool) -> Bool
+
+pub fn parse_char_literal(String) -> Value
+
+pub fn parse_float_literal(String, float32~ : Bool) -> Value
+
+pub fn parse_int_literal(String) -> Value
+
+pub fn quote_string(String) -> String
+
+pub fn serialize(Value) -> String
+
+pub fn unescape_custom_string(String) -> String
+
+pub fn unescape_julia_string(String) -> String
+
+pub fn unescape_var_string(String) -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct CodeInfo {
+  fields : Array[Value]
+}
+
+pub(all) struct DebugInfo {
+  def : Value
+  linetable : Value
+  edges : Array[Value]
+  codelocs : String
+}
+
+pub(all) enum Value {
+  Expr(head~ : String, args~ : Array[Value])
+  Sym(String)
+  Str(String)
+  Char(UInt32)
+  Bool(Bool)
+  Nothing
+  Int64(Int64)
+  Int8(Int32)
+  Int16(Int16)
+  Int32(Int32)
+  UInt8(Byte)
+  UInt16(UInt16)
+  UInt32(UInt32)
+  UInt64(UInt64)
+  Float64(Double)
+  Float32(Float)
+  Line(line~ : Int32, file~ : Value)
+  Quote(Value)
+  Global(mod~ : String, name~ : String)
+  ParseError(String)
+  SSA(Int32)
+  Slot(Int32)
+  Arg(Int32)
+  Goto(Int32)
+  GotoIfNot(cond~ : Value, dest~ : Int32)
+  Return(Value)
+  Unreachable
+  Newvar(Value)
+  Enter(catch_dest~ : Int32, scope~ : Value?)
+  Module(Array[String])
+  Vector(Array[Value])
+  CodeInfo(CodeInfo)
+  DebugInfo(DebugInfo)
+  Opaque(ty~ : String, repr~ : String)
+  Tagged(ty~ : String, text~ : String)
+}
+pub fn Value::args(Self) -> Array[Self]?
+pub fn Value::as_sym(Self) -> String?
+pub fn Value::expr(String, Array[Self]) -> Self
+pub fn Value::head(Self) -> String?
+pub fn Value::integer(Int32) -> Self
+pub fn Value::is_expr(Self, String) -> Bool
+pub fn Value::serialize(Self) -> String
+pub fn Value::sym(String) -> Self
+
+// Type aliases
+
+// Traits

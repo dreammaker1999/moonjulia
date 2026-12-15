@@ -1,0 +1,1071 @@
+///|
+/// 经 finally 的 return/break 动作；tag 在正常路径进入 finally 前写入。
+pub struct FinallyAction {
+  on_exit : String
+  value : SyntaxTree?
+}
+
+///|
+pub struct FinallyFrame {
+  tagvar : SyntaxTree
+  end_label : Int32
+  handler_depth : Int32
+  catch_depth : Int32
+  actions : Array[FinallyAction]
+}
+
+///|
+/// 一个 lambda/toplevel thunk 的绑定表。当前阶段记录 slot 名、定义状态和
+/// let 硬作用域；后续 scope/binding analysis 会补充捕获与 single-assign 信息。
+pub struct LoweringContext {
+  module_name : String
+  slots : Array[String]
+  slot_ids : Map[String, Int32]
+  slot_always_defined : Map[Int32, Bool]
+  slot_ssa_binding : Map[Int32, Bool]
+  slot_types : Map[Int32, @expr.Value]
+  slot_read : Map[Int32, Bool]
+  slot_assignment_count : Map[Int32, Int32]
+  slot_argument : Map[Int32, Bool]
+  slot_is_remapped_argument : Map[Int32, Bool]
+  slot_remap_origin : Map[Int32, Int32]
+  slot_nospecialize : Map[Int32, Bool]
+  slot_called : Map[Int32, Bool]
+  slot_internal : Map[Int32, Bool]
+  slot_argument_order : Array[Int32]
+  slot_display_ids : Map[Int32, Int32]
+  static_parameters : Map[String, Int32]
+  typevar_values : Map[String, SyntaxTree]
+  mut next_label : Int32
+  mut next_ssa : Int32
+  next_closure_id : Int32
+  mut hard_scope_depth : Int32
+  break_labels : Array[Int32]
+  break_value_slots : Array[SyntaxTree]
+  continue_labels : Array[Int32]
+  symbolic_labels : Map[String, Int32]
+  handler_tokens : Array[SyntaxTree]
+  catch_tokens : Array[SyntaxTree]
+  finally_frames : Array[FinallyFrame]
+  mut return_type : SyntaxTree?
+  scope_marks : Array[Int32]
+  undo_bindings : Array[(String, Int32?)]
+  destructuring_state_slots : Array[SyntaxTree]
+  captured_names : Array[String]
+  captured_indices : Map[String, Int32]
+  // 非 boxed 的闭包捕获：方法体直接读取 `getfield #self# name`。
+  closure_capture_fields : Map[String, Int32]
+  // 捕获名在闭包字段中的顺序；嵌套闭包会合并外层捕获的访问路径。
+  closure_capture_order : Array[String]
+  // opaque closure 的字段按编号访问：`getfield #self# 1`。
+  closure_capture_indices : Map[String, Int32]
+  closure_capture_sparams : Array[String]
+  nested_captured_names : Array[String]
+  initialized_captures : Map[String, Bool]
+  // struct 内部构造函数：`new` 重写所需的完整类型、字段类型和类型参数。
+  mut ctor_struct_name : String
+  mut ctor_self_available : Bool
+  mut ctor_field_types : Array[@expr.Value]
+  mut ctor_typevar_names : Array[String]
+  mut ctor_pending_count : Int32
+  ctor_typevar_local_ids : Array[Int32]
+  ctor_new_temps : Array[SyntaxTree]
+  mut new_splat_conversion : Bool
+  // 正在解析 struct 字段类型时，core.apply_type 需改为
+  // apply_type_or_typeapp，以允许引用尚未建完的同组类型。
+  mut in_struct_type_info : Bool
+  mut in_typegroup_def : Bool
+  mut source_text : String
+  source_line_offset : Int32
+  // 正在降级的索引上下文，供分支内部的 begin/end 读取数组维度。
+  mut index_array : SyntaxTree?
+  mut index_position : Int32
+  mut index_count : Int32
+  mut outer_ctx : LoweringContext?
+  mut function_name : String
+  mut in_function_method : Bool
+  mut keyword_body_ref_name : String?
+  mut closure_self_name : String
+  locally_assigned_names : Array[String]
+  default_assignment_names : Array[String]
+  closure_boxed_ids : Map[Int32, Bool]
+  closure_undef_ids : Map[String, Int32]
+  // let 中被更早闭包前向引用、初始化前可能未定义的函数名。
+  forward_function_names : Array[String]
+  // generator 方法体内产生的嵌套闭包，其类型与方法定义提升到外层
+  // toplevel/方法所在 IR；实例化仍保留在当前方法体。
+  mut generator_lift_ctx : LoweringContext?
+  mut generator_lift_ir : LinearIR?
+  // 当前 generator 方法可引用的外层迭代变量；更深层闭包据此建捕获字段。
+  mut generator_outer_names : Array[String]
+  // 生成器捕获字段在方法参数中的槽 id，供 argmap 标记为已读取。
+  generator_capture_slot_ids : Map[String, Int32]
+  // 当前正在降级的 typed comprehension：结果数组、索引与 size-unknown SSA。
+  typed_comprehension_stack : Array[(SyntaxTree, SyntaxTree, SyntaxTree)]
+  typed_comprehension_iters : Map[String, SyntaxTree]
+}
+
+///|
+pub fn LoweringContext::new(
+  module_name~ : String = "TestMod",
+) -> LoweringContext {
+  {
+    module_name,
+    slots: [],
+    slot_ids: Map([]),
+    slot_always_defined: Map([]),
+    slot_ssa_binding: Map([]),
+    slot_types: Map([]),
+    slot_read: Map([]),
+    slot_assignment_count: Map([]),
+    slot_argument: Map([]),
+    slot_is_remapped_argument: Map([]),
+    slot_remap_origin: Map([]),
+    slot_nospecialize: Map([]),
+    slot_called: Map([]),
+    slot_internal: Map([]),
+    slot_argument_order: [],
+    slot_display_ids: Map([]),
+    static_parameters: Map([]),
+    typevar_values: Map([]),
+    next_label: 1,
+    next_ssa: 1,
+    next_closure_id: 0,
+    hard_scope_depth: 0,
+    break_labels: [],
+    break_value_slots: [],
+    continue_labels: [],
+    symbolic_labels: Map([]),
+    handler_tokens: [],
+    catch_tokens: [],
+    finally_frames: [],
+    return_type: None,
+    scope_marks: [],
+    undo_bindings: [],
+    destructuring_state_slots: [],
+    captured_names: [],
+    captured_indices: Map([]),
+    closure_capture_fields: Map([]),
+    closure_capture_order: [],
+    closure_capture_indices: Map([]),
+    closure_capture_sparams: [],
+    nested_captured_names: [],
+    initialized_captures: Map([]),
+    ctor_struct_name: "",
+    ctor_self_available: false,
+    ctor_field_types: [],
+    ctor_typevar_names: [],
+    ctor_pending_count: 0,
+    ctor_typevar_local_ids: [],
+    ctor_new_temps: [],
+    new_splat_conversion: false,
+    in_struct_type_info: false,
+    in_typegroup_def: false,
+    source_text: "",
+    source_line_offset: 0,
+    index_array: None,
+    index_position: 1,
+    index_count: 1,
+    outer_ctx: None,
+    function_name: "",
+    in_function_method: false,
+    keyword_body_ref_name: None,
+    closure_self_name: "#self#",
+    locally_assigned_names: [],
+    default_assignment_names: [],
+    closure_boxed_ids: Map([]),
+    closure_undef_ids: Map([]),
+    forward_function_names: [],
+    generator_lift_ctx: None,
+    generator_lift_ir: None,
+    generator_outer_names: [],
+    generator_capture_slot_ids: Map([]),
+    typed_comprehension_stack: [],
+    typed_comprehension_iters: Map([]),
+  }
+}
+
+///|
+fn LoweringContext::fresh_ssa(self : LoweringContext) -> Int32 {
+  let id = self.next_ssa
+  self.next_ssa += 1
+  id
+}
+
+///|
+fn LoweringContext::fresh_label(self : LoweringContext) -> Int32 {
+  let id = self.next_label
+  self.next_label += 1
+  id
+}
+
+///|
+/// 在当前 lambda 中声明 slot。已存在的同名局部变量复用原 ID；
+/// `fresh` 用于 let 绑定列表中同名变量的嵌套绑定。
+fn LoweringContext::declare_slot(
+  self : LoweringContext,
+  name : String,
+  always_defined~ : Bool = false,
+  fresh~ : Bool = false,
+  argument~ : Bool = false,
+  internal~ : Bool = false,
+) -> Int32 {
+  if !fresh {
+    match self.slot_ids.get(name) {
+      Some(id) => {
+        if always_defined {
+          self.slot_always_defined.set(id, true)
+        }
+        if argument {
+          self.slot_argument.set(id, true)
+          if !self.slot_argument_order.contains(id) {
+            self.slot_argument_order.push(id)
+          }
+        }
+        if internal {
+          self.slot_internal.set(id, true)
+        }
+        return id
+      }
+      None => ()
+    }
+  }
+  let old = self.slot_ids.get(name)
+  self.undo_bindings.push((name, old))
+  self.slots.push(name)
+  let id = self.slots.length()
+  self.slot_ids.set(name, id)
+  if always_defined || argument {
+    self.slot_always_defined.set(id, true)
+  }
+  if argument {
+    self.slot_argument.set(id, true)
+    self.slot_argument_order.push(id)
+  }
+  if internal {
+    self.slot_internal.set(id, true)
+  }
+  id
+}
+
+///|
+fn LoweringContext::new_internal_slot(self : LoweringContext) -> SyntaxTree {
+  self.new_named_internal_slot("")
+}
+
+///|
+fn LoweringContext::new_named_internal_slot(
+  self : LoweringContext,
+  name : String,
+) -> SyntaxTree {
+  let id = self.declare_slot(
+    name,
+    always_defined=true,
+    fresh=true,
+    internal=true,
+  )
+  self.slot_ref(name, id)
+}
+
+///|
+fn LoweringContext::lookup_slot(
+  self : LoweringContext,
+  name : String,
+) -> Int32? {
+  self.slot_ids.get(name)
+}
+
+///|
+fn LoweringContext::outer_has_slot(
+  self : LoweringContext,
+  name : String,
+) -> Bool {
+  match self.outer_ctx {
+    Some(outer) => outer.lookup_slot(name) is Some(_)
+    None => false
+  }
+}
+
+///|
+fn LoweringContext::outer_slot_is_ssa_binding(
+  self : LoweringContext,
+  name : String,
+) -> Bool {
+  match self.outer_ctx {
+    Some(outer) =>
+      match outer.lookup_slot(name) {
+        Some(id) => outer.slot_ssa_binding.get(id).unwrap_or(false)
+        None => false
+      }
+    None => false
+  }
+}
+
+///|
+fn LoweringContext::outer_slot_is_boxed_capture(
+  self : LoweringContext,
+  name : String,
+) -> Bool {
+  match self.outer_ctx {
+    Some(outer) =>
+      match outer.lookup_slot(name) {
+        Some(id) => outer.closure_boxed_ids.get(id).unwrap_or(false)
+        None => false
+      }
+    None => false
+  }
+}
+
+///|
+fn LoweringContext::is_local_binding(
+  self : LoweringContext,
+  name : String,
+) -> Bool {
+  if self.lookup_slot(name) is Some(_) {
+    return true
+  }
+  match self.outer_ctx {
+    Some(outer) => outer.is_local_binding(name)
+    None => false
+  }
+}
+
+///|
+fn LoweringContext::capture_slot(
+  self : LoweringContext,
+  name : String,
+) -> Int32 {
+  match self.captured_indices.get(name) {
+    Some(index) => index
+    None => {
+      let index = self.captured_names.length() + 1
+      self.captured_names.push(name)
+      self.captured_indices.set(name, index)
+      index
+    }
+  }
+}
+
+///|
+fn LoweringContext::mark_slot_ssa_binding(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_ssa_binding.set(id, true)
+}
+
+///|
+fn LoweringContext::mark_slot_defined(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_always_defined.set(id, true)
+  let count = self.slot_assignment_count.get(id).unwrap_or(0)
+  self.slot_assignment_count.set(id, count + 1)
+}
+
+///|
+fn LoweringContext::mark_slot_called(
+  self : LoweringContext,
+  name : String,
+) -> Unit {
+  match self.slot_ids.get(name) {
+    Some(id) => self.slot_called.set(id, true)
+    None => ()
+  }
+}
+
+///|
+fn LoweringContext::mark_slot_nospecialize(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_nospecialize.set(id, true)
+}
+
+///|
+fn LoweringContext::mark_slot_read(self : LoweringContext, id : Int32) -> Unit {
+  self.slot_read.set(id, true)
+}
+
+///|
+fn LoweringContext::slot_header(self : LoweringContext) -> String {
+  let parts : Array[String] = []
+  let ordered_ids : Array[Int32] = []
+  self.slot_display_ids.clear()
+  for id in self.slot_argument_order {
+    ordered_ids.push(id)
+  }
+  for i in 0..<self.slots.length() {
+    let id = i + 1
+    if !self.slot_argument.get(id).unwrap_or(false) &&
+      !self.ctor_typevar_local_ids.contains(id) &&
+      !self.slot_type_is_convert_tmp(id) {
+      ordered_ids.push(id)
+    }
+  }
+  // 类型转换临时槽在 JuliaLowering 中晚于普通局部绑定编号。
+  for i in 0..<self.slots.length() {
+    let id = i + 1
+    if !self.slot_argument.get(id).unwrap_or(false) &&
+      !self.ctor_typevar_local_ids.contains(id) &&
+      self.slot_type_is_convert_tmp(id) {
+      ordered_ids.push(id)
+    }
+  }
+  for i in 0..<self.slots.length() {
+    let id = i + 1
+    if self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+      ordered_ids.push(id)
+    } else if self.ctor_typevar_local_ids.contains(id) {
+      for temp in self.ctor_new_temps {
+        let temp_id = slot_id_of(temp)
+        if !ordered_ids.contains(temp_id) {
+          ordered_ids.push(temp_id)
+        }
+      }
+      if !ordered_ids.contains(id) {
+        ordered_ids.push(id)
+      }
+    }
+  }
+  for index in 0..<ordered_ids.length() {
+    let old_id = ordered_ids[index]
+    let id = index + 1
+    self.slot_display_ids.set(old_id, id)
+    let name = self.slots[old_id - 1]
+    let flags : Array[String] = []
+    let is_called = self.slot_called.get(old_id).unwrap_or(false)
+    let is_nospecialize = self.slot_nospecialize.get(old_id).unwrap_or(false)
+    if is_nospecialize {
+      flags.push("nospecialize")
+    }
+    let assignments = self.slot_assignment_count.get(old_id).unwrap_or(0)
+    let is_remapped_argument = self.slot_is_remapped_argument
+      .get(old_id)
+      .unwrap_or(false)
+    let mut was_read = self.slot_read.get(old_id).unwrap_or(false)
+    if !is_remapped_argument {
+      for (remapped_id, origin_id) in self.slot_remap_origin {
+        if origin_id == old_id &&
+          self.slot_read.get(remapped_id).unwrap_or(false) {
+          was_read = true
+        }
+      }
+    }
+    // argmap 新建的局部绑定不参与作用域变量读取统计。
+    if !was_read || is_remapped_argument {
+      flags.push("!read")
+    }
+    let is_internal = self.slot_internal.get(old_id).unwrap_or(false)
+    let is_argument_slot = self.slot_argument.get(old_id).unwrap_or(false) &&
+      !is_remapped_argument
+    let assigned_once_argument = self.slot_remap_origin
+      .values()
+      .contains(old_id) &&
+      assignments == 1
+    if !is_internal &&
+      assignments == 1 &&
+      (!is_argument_slot || assigned_once_argument) {
+      flags.push("single_assign")
+    }
+    if is_called {
+      flags.push("called")
+    }
+    if name.has_suffix("...") &&
+      assignments == 1 &&
+      !flags.contains("single_assign") {
+      flags.push("single_assign")
+    }
+    if is_remapped_argument && !self.slot_read.get(old_id).unwrap_or(false) {
+      if !flags.contains("!read") {
+        flags.push("!read")
+      }
+    }
+    let mut text = "slot" + subscript(id.to_string()) + "/" + name
+    if !flags.is_empty() {
+      text += "(" + flags.join(",") + ")"
+    }
+    parts.push(text)
+  }
+  parts.join(" ")
+}
+
+///|
+fn LoweringContext::mark_slot_defined_text(
+  self : LoweringContext,
+  text : String,
+) -> Unit {
+  let id_text = match text.find("/") {
+    Some(index) => text[:index].to_owned()
+    None => text
+  }
+  let id = @string.parse_int(id_text) catch { _ => 0 }
+  self.mark_slot_defined(id)
+}
+
+///|
+fn LoweringContext::slot_always_defined(
+  self : LoweringContext,
+  slot : SyntaxTree,
+) -> Bool {
+  let id = slot_id_of(slot)
+  self.slot_always_defined.get(id).unwrap_or(false)
+}
+
+///|
+fn LoweringContext::slot_is_argument(
+  self : LoweringContext,
+  id : Int32,
+) -> Bool {
+  self.slot_argument.get(id).unwrap_or(false)
+}
+
+///|
+fn LoweringContext::set_typevar_value(
+  self : LoweringContext,
+  name : String,
+  value : SyntaxTree,
+) -> Unit {
+  self.typevar_values.set(name, value)
+}
+
+///|
+fn LoweringContext::typevar_value(
+  self : LoweringContext,
+  name : String,
+) -> SyntaxTree? {
+  self.typevar_values.get(name)
+}
+
+///|
+fn LoweringContext::set_slot_type(
+  self : LoweringContext,
+  id : Int32,
+  ty : @expr.Value,
+) -> Unit {
+  self.slot_types.set(id, ty)
+}
+
+///|
+fn LoweringContext::slot_type(
+  self : LoweringContext,
+  id : Int32,
+) -> @expr.Value? {
+  self.slot_types.get(id)
+}
+
+///|
+fn LoweringContext::slot_type_is_convert_tmp(
+  self : LoweringContext,
+  id : Int32,
+) -> Bool {
+  match self.slot_types.get(id) {
+    Some(@expr.Value::Sym("#convert_tmp")) => true
+    _ => false
+  }
+}
+
+///|
+/// 构造函数体里给类型参数同名变量赋值后，该名字在后续类型语法中是值，
+/// 不再是方法 static parameter。用 slot type 中显式写入的 `Any` 标记。
+fn LoweringContext::slot_type_is_local_value(
+  self : LoweringContext,
+  name : String,
+) -> Bool {
+  match self.lookup_slot(name) {
+    Some(id) =>
+      match self.slot_types.get(id) {
+        Some(@expr.Value::Sym("#ctor_local_value")) => true
+        _ => false
+      }
+    None => false
+  }
+}
+
+///|
+fn LoweringContext::in_hard_scope(self : LoweringContext) -> Bool {
+  self.hard_scope_depth > 0
+}
+
+///|
+fn LoweringContext::enter_hard_scope(self : LoweringContext) -> Unit {
+  self.scope_marks.push(self.undo_bindings.length())
+  self.hard_scope_depth += 1
+}
+
+///|
+fn LoweringContext::leave_hard_scope(self : LoweringContext) -> Unit {
+  self.hard_scope_depth -= 1
+  let mark = match self.scope_marks.pop() {
+    Some(value) => value
+    None => 0
+  }
+  while self.undo_bindings.length() > mark {
+    match self.undo_bindings.pop() {
+      Some((name, old)) =>
+        match old {
+          Some(id) => self.slot_ids.set(name, id)
+          None => ignore(self.slot_ids.remove(name))
+        }
+      None => ()
+    }
+  }
+}
+
+///|
+fn LoweringContext::slot_ref(
+  self : LoweringContext,
+  name : String,
+  id : Int32,
+) -> SyntaxTree {
+  let display_id = match self.slot_display_ids.get(id) {
+    Some(mapped) => mapped
+    None => id
+  }
+  SyntaxTree::leaf("slot", value=display_id.to_string() + "/" + name)
+}
+
+///|
+fn LoweringContext::constant_value(value : @expr.Value) -> SyntaxTree? {
+  match value {
+    @expr.Value::Int64(i) =>
+      Some(SyntaxTree::leaf("value", value=i.to_string()))
+    @expr.Value::Int32(i) =>
+      Some(SyntaxTree::leaf("value", value=i.to_string()))
+    @expr.Value::Int16(i) =>
+      Some(SyntaxTree::leaf("value", value=i.to_string()))
+    @expr.Value::Int8(i) => Some(SyntaxTree::leaf("value", value=i.to_string()))
+    @expr.Value::UInt8(i) =>
+      Some(SyntaxTree::leaf("value", value=format_julia_uint8(i.to_int())))
+    @expr.Value::UInt16(i) =>
+      Some(SyntaxTree::leaf("value", value="0x" + i.to_string()))
+    @expr.Value::UInt32(i) =>
+      Some(SyntaxTree::leaf("value", value="0x" + i.to_string()))
+    @expr.Value::UInt64(i) =>
+      Some(SyntaxTree::leaf("value", value="0x" + i.to_string()))
+    @expr.Value::Float64(f) =>
+      Some(SyntaxTree::leaf("value", value=format_julia_float(f)))
+    @expr.Value::Float32(f) =>
+      Some(SyntaxTree::leaf("value", value=format_julia_float32(f)))
+    @expr.Value::Bool(true) => Some(SyntaxTree::leaf("value", value="true"))
+    @expr.Value::Bool(false) => Some(SyntaxTree::leaf("value", value="false"))
+    @expr.Value::Str(s) => Some(SyntaxTree::leaf("value", value=json_quote(s)))
+    @expr.Value::Char(bits) =>
+      Some(SyntaxTree::leaf("value", value=char_repr(bits)))
+    @expr.Value::Nothing => Some(SyntaxTree::leaf("nothing"))
+    @expr.Value::Quote(v) =>
+      match v {
+        @expr.Value::Sym(name) => Some(symbol_node(name))
+        _ => Some(SyntaxTree::leaf("inert", value=@expr.serialize(v)))
+      }
+    @expr.Value::Expr(head="macrocall", args=macro_args) if macro_args.length() >=
+      3 =>
+      match macro_args[0] {
+        @expr.Value::Global(
+          name="@uint128_str"
+          | "@int128_str"
+          | "@big_str",
+          ..
+        ) =>
+          match macro_args[2] {
+            @expr.Value::Str(text) =>
+              Some(large_integer_node(text, macro_args[0]))
+            _ => None
+          }
+        _ => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn large_integer_node(text : String, callee : @expr.Value) -> SyntaxTree {
+  let lower = text.to_lower()
+  let radix = if lower.has_prefix("0x") {
+    16
+  } else if lower.has_prefix("0b") {
+    2
+  } else if lower.has_prefix("0o") {
+    8
+  } else {
+    10
+  }
+  let negative = text.has_prefix("-")
+  let digits = if radix == 10 && negative {
+    text[1:].to_owned()
+  } else if radix != 10 {
+    text.exact_view(start=2, end=text.length()).to_owned()
+  } else {
+    text
+  }
+  let digits = digits.replace_all(old="_", new="")
+  let magnitude = bigint_from_digits(digits, radix)
+  match callee {
+    @expr.Value::Global(name="@uint128_str", ..) =>
+      SyntaxTree::leaf("value", value="0x" + bigint_to_hex(magnitude, 32))
+    _ =>
+      SyntaxTree::leaf(
+        "value",
+        value=if negative {
+          "-" + bigint_to_decimal(magnitude)
+        } else {
+          bigint_to_decimal(magnitude)
+        },
+      )
+  }
+}
+
+///|
+struct BigUInt {
+  limbs : Array[UInt32]
+}
+
+///|
+fn bigint_from_digits(digits : String, radix : Int32) -> BigUInt {
+  let value = { limbs: [0U], }
+  let base = radix.to_uint()
+  for c in digits {
+    let digit = if c >= '0' && c <= '9' {
+      (c.to_int() - '0'.to_int()).to_uint()
+    } else if c >= 'a' && c <= 'f' {
+      (c.to_int() - 'a'.to_int() + 10).to_uint()
+    } else if c >= 'A' && c <= 'F' {
+      (c.to_int() - 'A'.to_int() + 10).to_uint()
+    } else {
+      0U
+    }
+    let mut carry = digit
+    for i in 0..<value.limbs.length() {
+      let current = value.limbs[i].to_uint64() * base.to_uint64() +
+        carry.to_uint64()
+      value.limbs[i] = (current & 0xffffffffUL).to_uint()
+      carry = (current >> 32).to_uint()
+    }
+    while carry > 0U {
+      value.limbs.push(carry)
+      carry = 0U
+    }
+  }
+  value
+}
+
+///|
+fn bigint_is_zero(value : BigUInt) -> Bool {
+  for limb in value.limbs {
+    if limb != 0U {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn bigint_div_small(value : BigUInt, divisor : UInt32) -> UInt32 {
+  let mut remainder = 0UL
+  let mut i = value.limbs.length()
+  while i > 0 {
+    i -= 1
+    let current = (remainder << 32) | value.limbs[i].to_uint64()
+    value.limbs[i] = (current / divisor.to_uint64()).to_uint()
+    remainder = current % divisor.to_uint64()
+  }
+  while value.limbs.length() > 1 && value.limbs[value.limbs.length() - 1] == 0U {
+    value.limbs.pop() |> ignore
+  }
+  remainder.to_uint()
+}
+
+///|
+fn bigint_to_decimal(value : BigUInt) -> String {
+  if bigint_is_zero(value) {
+    return "0"
+  }
+  let out : Array[Char] = []
+  while !bigint_is_zero(value) {
+    let digit = bigint_div_small(value, 10U)
+    out.push(Char::from_int('0'.to_int() + digit.to_int()))
+  }
+  let builder = StringBuilder::new()
+  let mut i = out.length()
+  while i > 0 {
+    i -= 1
+    builder.write_char(out[i])
+  }
+  builder.to_string()
+}
+
+///|
+fn bigint_to_hex(value : BigUInt, min_width : Int32) -> String {
+  let digits = "0123456789abcdef"
+  let out : Array[Char] = []
+  while !bigint_is_zero(value) {
+    let digit = bigint_div_small(value, 16U)
+    out.push(digits.get_char(digit.to_int()).unwrap_or('0'))
+  }
+  while out.length() < min_width {
+    out.push('0')
+  }
+  let builder = StringBuilder::new()
+  let mut i = out.length()
+  while i > 0 {
+    i -= 1
+    builder.write_char(out[i])
+  }
+  builder.to_string()
+}
+
+///|
+fn format_julia_uint8(i : Int32) -> String {
+  let digits = "0123456789abcdef"
+  let high = i / 16
+  let low = i % 16
+  if high == 0 && low < 10 {
+    "0x0" + i.to_string()
+  } else if high == 0 {
+    "0x0" + digits.get_char(low).unwrap_or('0').to_string()
+  } else {
+    "0x" +
+    digits.get_char(high).unwrap_or('0').to_string() +
+    digits.get_char(low).unwrap_or('0').to_string()
+  }
+}
+
+///|
+fn format_julia_float(f : Double) -> String {
+  if f.is_nan() {
+    "NaN"
+  } else if f == 1.0 / 0.0 {
+    "Inf"
+  } else if f == -1.0 / 0.0 {
+    "-Inf"
+  } else {
+    julia_float_to_string(f)
+  }
+}
+
+///|
+/// Julia Ryu 的指数记法不输出指数正号，并且整数也保留 `.0`。
+/// 这里先规范化 MoonBit 的最短表示，再按 Julia 的小数点窗口决定记法。
+fn julia_float_to_string(f : Double) -> String {
+  let negative = f < 0.0 || (f == 0.0 && f.reinterpret_as_uint64() >> 63 != 0UL)
+  let abs_f = if f < 0.0 { -f } else { f }
+  let raw = abs_f.to_string()
+  let raw_chars = raw.to_array()
+  let mut exponent_at = -1
+  let mut raw_i = 0
+  while raw_i < raw_chars.length() {
+    if raw_chars[raw_i] == 'e' || raw_chars[raw_i] == 'E' {
+      exponent_at = raw_i
+    }
+    raw_i += 1
+  }
+  let mut mantissa = raw
+  let mut raw_exponent = 0
+  if exponent_at >= 0 {
+    let index = exponent_at
+    mantissa = raw[0:index].to_owned()
+    raw_exponent = @string.parse_int(raw[index + 1:].to_owned()) catch {
+      _ => 0
+    }
+  }
+  let mantissa_chars = mantissa.to_array()
+  let mut dot = mantissa.length()
+  let mut dot_i = 0
+  while dot_i < mantissa_chars.length() {
+    if mantissa_chars[dot_i] == '.' {
+      dot = dot_i
+    }
+    dot_i += 1
+  }
+  // 去掉小数点与前导零，得到有效数字和十进制指数。
+  let digits_builder = StringBuilder()
+  let mut leading_zeros = 0
+  let mut seen_nonzero = false
+  let mut i = 0
+  while i < mantissa_chars.length() {
+    let c = mantissa_chars[i]
+    if c >= '0' && c <= '9' {
+      if c != '0' {
+        seen_nonzero = true
+      }
+      if seen_nonzero {
+        digits_builder.write_char(c)
+      } else {
+        leading_zeros += 1
+      }
+    }
+    i += 1
+  }
+  let mut digits = digits_builder.to_string()
+  let exponent = raw_exponent + dot - leading_zeros - 1
+  if !digits.is_empty() {
+    // 定点整数末尾的零只用于定位小数点，不属于科学计数法的有效数字。
+    let mut significant_end = digits.length()
+    while significant_end > 1 && digits[significant_end - 1] == '0' {
+      significant_end -= 1
+    }
+    if significant_end < digits.length() {
+      digits = digits[0:significant_end].to_owned()
+    }
+  }
+  let use_exp = exponent < -4 || exponent >= 6
+  let sign = if negative { "-" } else { "" }
+  if use_exp {
+    let mut scientific = ""
+    if digits.length() == 0 {
+      scientific = "0.0"
+    } else if digits.length() == 1 {
+      scientific = digits + ".0"
+    } else {
+      scientific = digits[0:1].to_string() + "." + digits[1:].to_string()
+    }
+    sign + scientific + "e" + exponent.to_string()
+  } else if raw_exponent != 0 {
+    // 将科学计数法展开为定点，再由下方统一补 `.0`。
+    let point = exponent + 1
+    let fixed = StringBuilder()
+    if point <= 0 {
+      fixed.write_string("0.")
+      let mut z = 0
+      while z < -point {
+        fixed.write_char('0')
+        z += 1
+      }
+      fixed.write_string(digits)
+    } else if point >= digits.length() {
+      fixed.write_string(digits)
+      let mut z = digits.length()
+      while z < point {
+        fixed.write_char('0')
+        z += 1
+      }
+      fixed.write_string(".0")
+    } else {
+      fixed.write_string(digits[0:point].to_string())
+      fixed.write_char('.')
+      fixed.write_string(digits[point:].to_string())
+    }
+    sign + fixed.to_string()
+  } else {
+    let mut result = raw
+    if !result.contains(".") {
+      result += ".0"
+    }
+    if negative && !result.has_prefix("-") {
+      result = "-" + result
+    }
+    result
+  }
+}
+
+///|
+fn format_julia_float32(f : Float) -> String {
+  let d = f.to_double()
+  if d.is_nan() {
+    "NaN32"
+  } else if d == 1.0 / 0.0 {
+    "Inf32"
+  } else if d == -1.0 / 0.0 {
+    "-Inf32"
+  } else {
+    let s = f.to_string()
+    let with_decimal = if s.contains(".") || s.contains("e") || s.contains("E") {
+      s
+    } else {
+      s + ".0"
+    }
+    with_decimal + "f0"
+  }
+}
+
+///|
+fn char_repr(bits : UInt32) -> String {
+  let b0 = ((bits >> 24) & 0xffU).to_int()
+  let b1 = ((bits >> 16) & 0xffU).to_int()
+  let b2 = ((bits >> 8) & 0xffU).to_int()
+  let b3 = (bits & 0xffU).to_int()
+  let cp = if b0 < 0x80 {
+    b0
+  } else if (b0 & 0xe0) == 0xc0 {
+    ((b0 & 0x1f) << 6) | (b1 & 0x3f)
+  } else if (b0 & 0xf0) == 0xe0 {
+    ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f)
+  } else if (b0 & 0xf8) == 0xf0 {
+    ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)
+  } else {
+    b0
+  }
+  if cp == '\''.to_int() {
+    "'\\\''"
+  } else if cp == '\\'.to_int() {
+    "'\\\\'"
+  } else if cp == '\n'.to_int() {
+    "'\\n'"
+  } else if cp == '\t'.to_int() {
+    "'\\t'"
+  } else if cp == '\r'.to_int() {
+    "'\\r'"
+  } else if cp == 27 {
+    "'\\e'"
+  } else if cp == 8 {
+    "'\\b'"
+  } else if cp == 12 {
+    "'\\f'"
+  } else if cp == 11 {
+    "'\\v'"
+  } else if cp >= 32 && cp != 127 {
+    "'" + Char::from_int(cp).to_string() + "'"
+  } else {
+    @expr.serialize(@expr.Value::Char(bits))
+  }
+}
+
+///|
+fn json_quote(text : String) -> String {
+  let out = StringBuilder()
+  out.write_char('"')
+  let chars = text.to_array()
+  let mut i = 0
+  while i < chars.length() {
+    let c = chars[i]
+    match c {
+      '"' => out.write_string("\\\"")
+      '\\' => out.write_string("\\\\")
+      '\n' => out.write_string("\\n")
+      '\r' => out.write_string("\\r")
+      '\t' => out.write_string("\\t")
+      _ => {
+        let cp = c.to_int()
+        if cp >= 0xF0000 && cp <= 0xF00FF {
+          // 词法层用该私有区标记孤立的 0x80..0xff 字节。
+          let byte = cp - 0xF0000
+          let hex = "0123456789abcdef"
+          out.write_string("\\x")
+          out.write_char(hex.get_char((byte / 16).to_int()).unwrap_or('0'))
+          out.write_char(hex.get_char((byte % 16).to_int()).unwrap_or('0'))
+        } else if cp == '$' {
+          out.write_string("\\$")
+        } else if cp == 0 &&
+          (
+            i + 1 >= chars.length() ||
+            chars[i + 1].to_int() < '0'.to_int() ||
+            chars[i + 1].to_int() > '7'.to_int()
+          ) {
+          // Julia 对 NUL 使用 \0；后续 8/9 不属于八进制转义。
+          out.write_string("\\0")
+        } else if cp < 32 || cp == 127 {
+          let hex = "0123456789abcdef"
+          out.write_string("\\x")
+          out.write_char(hex.get_char((cp / 16).to_int()).unwrap_or('0'))
+          out.write_char(hex.get_char((cp % 16).to_int()).unwrap_or('0'))
+        } else {
+          out.write_char(c)
+        }
+      }
+    }
+    i += 1
+  }
+  out.write_char('"')
+  out.to_string()
+}

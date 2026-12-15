@@ -1,0 +1,181 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/julia_lowering"
+
+import {
+  "username/julia_syntax",
+  "username/julia_syntax/expr",
+}
+
+// Values
+pub fn last_statement(@expr.Value) -> @expr.Value
+
+pub fn lower_expr(@expr.Value) -> LinearIR
+
+pub fn lower_expr_with_source(@expr.Value, String) -> LinearIR
+
+pub fn parse_source_value(String, filename? : String, first_line? : Int32, version? : (Int32, Int32)) -> @expr.Value?
+
+pub fn print_ir(LinearIR, module_name? : String) -> String
+
+pub fn render_lowering_diagnostic(LoweringDiagnostic, String) -> String
+
+pub fn validate_lowering(@expr.Value) -> Array[LoweringDiagnostic]
+
+pub fn value_from_jexpr(@julia_syntax.JExpr) -> @expr.Value
+
+// Errors
+
+// Types and methods
+type BigUInt
+
+type DeclarationScope
+
+pub struct FinallyAction {
+  on_exit : String
+  value : SyntaxTree?
+}
+
+pub struct FinallyFrame {
+  tagvar : SyntaxTree
+  end_label : Int32
+  handler_depth : Int32
+  catch_depth : Int32
+  actions : Array[FinallyAction]
+}
+
+pub(all) struct LinearIR {
+  mut statements : Array[SyntaxTree]
+  slots : Array[String]
+  mut is_toplevel_thunk : Bool
+  mut code_info : Bool
+  mut slot_header : String
+  mut source_location : Int32
+}
+pub fn LinearIR::new() -> Self
+pub fn LinearIR::statements(Self) -> Array[SyntaxTree]
+
+pub(all) struct LinearStatement {
+  tree : SyntaxTree
+}
+
+pub struct LoweringContext {
+  module_name : String
+  slots : Array[String]
+  slot_ids : Map[String, Int32]
+  slot_always_defined : Map[Int32, Bool]
+  slot_ssa_binding : Map[Int32, Bool]
+  slot_types : Map[Int32, @expr.Value]
+  slot_read : Map[Int32, Bool]
+  slot_assignment_count : Map[Int32, Int32]
+  slot_argument : Map[Int32, Bool]
+  slot_is_remapped_argument : Map[Int32, Bool]
+  slot_remap_origin : Map[Int32, Int32]
+  slot_nospecialize : Map[Int32, Bool]
+  slot_called : Map[Int32, Bool]
+  slot_internal : Map[Int32, Bool]
+  slot_argument_order : Array[Int32]
+  slot_display_ids : Map[Int32, Int32]
+  static_parameters : Map[String, Int32]
+  typevar_values : Map[String, SyntaxTree]
+  mut next_label : Int32
+  mut next_ssa : Int32
+  next_closure_id : Int32
+  mut hard_scope_depth : Int32
+  break_labels : Array[Int32]
+  break_value_slots : Array[SyntaxTree]
+  continue_labels : Array[Int32]
+  symbolic_labels : Map[String, Int32]
+  handler_tokens : Array[SyntaxTree]
+  catch_tokens : Array[SyntaxTree]
+  finally_frames : Array[FinallyFrame]
+  mut return_type : SyntaxTree?
+  scope_marks : Array[Int32]
+  undo_bindings : Array[(String, Int32?)]
+  destructuring_state_slots : Array[SyntaxTree]
+  captured_names : Array[String]
+  captured_indices : Map[String, Int32]
+  closure_capture_fields : Map[String, Int32]
+  closure_capture_order : Array[String]
+  closure_capture_indices : Map[String, Int32]
+  closure_capture_sparams : Array[String]
+  nested_captured_names : Array[String]
+  initialized_captures : Map[String, Bool]
+  mut ctor_struct_name : String
+  mut ctor_self_available : Bool
+  mut ctor_field_types : Array[@expr.Value]
+  mut ctor_typevar_names : Array[String]
+  mut ctor_pending_count : Int32
+  ctor_typevar_local_ids : Array[Int32]
+  ctor_new_temps : Array[SyntaxTree]
+  mut new_splat_conversion : Bool
+  mut in_struct_type_info : Bool
+  mut in_typegroup_def : Bool
+  mut source_text : String
+  source_line_offset : Int32
+  mut index_array : SyntaxTree?
+  mut index_position : Int32
+  mut index_count : Int32
+  mut outer_ctx : LoweringContext?
+  mut function_name : String
+  mut in_function_method : Bool
+  mut keyword_body_ref_name : String?
+  mut closure_self_name : String
+  locally_assigned_names : Array[String]
+  default_assignment_names : Array[String]
+  closure_boxed_ids : Map[Int32, Bool]
+  closure_undef_ids : Map[String, Int32]
+  forward_function_names : Array[String]
+  mut generator_lift_ctx : LoweringContext?
+  mut generator_lift_ir : LinearIR?
+  mut generator_outer_names : Array[String]
+  generator_capture_slot_ids : Map[String, Int32]
+  typed_comprehension_stack : Array[(SyntaxTree, SyntaxTree, SyntaxTree)]
+  typed_comprehension_iters : Map[String, SyntaxTree]
+}
+pub fn LoweringContext::new(module_name? : String) -> Self
+
+pub struct LoweringDiagnostic {
+  message : String
+  line : Int32
+  span_line : Int32
+  target_kind : String
+  target_name : String
+  target_index : Int32
+  target_subindex : Int32
+  span_kind : String
+  macro_name : String
+}
+pub fn LoweringDiagnostic::line(Self) -> Int32
+pub fn LoweringDiagnostic::message(Self) -> String
+
+type StaticMacro
+
+pub struct StaticMacroEnvironment {
+  definitions : Map[String, Array[StaticMacro]]
+}
+pub fn StaticMacroEnvironment::collect_preamble(Self, @expr.Value) -> Unit
+pub fn StaticMacroEnvironment::expand(Self, @expr.Value) -> @expr.Value
+pub fn StaticMacroEnvironment::new() -> Self
+
+type SyntaxScope
+
+pub(all) struct SyntaxTree {
+  head : String
+  value : String?
+  children : Array[SyntaxTree]?
+  code_info : LinearIR?
+}
+pub fn SyntaxTree::children(Self) -> Array[Self]
+pub fn SyntaxTree::code_info(LinearIR) -> Self
+pub fn SyntaxTree::head(Self) -> String
+pub fn SyntaxTree::labeled_node(String, String, Array[Self]) -> Self
+pub fn SyntaxTree::leaf(String, value? : String) -> Self
+pub fn SyntaxTree::node(String, Array[Self]) -> Self
+pub fn SyntaxTree::opaque_code_info(LinearIR) -> Self
+
+type TypegroupEntry
+
+// Type aliases
+pub type IdTag = Int32
+
+// Traits
