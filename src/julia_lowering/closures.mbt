@@ -1683,8 +1683,12 @@ fn collect_closure_assigned_names(
 /// 统计当前作用域中的静态赋值次数；跳过嵌套函数与 quote。
 fn collect_static_assignment_names(value : @expr.Value, names : Array[String]) -> Unit {
   match value {
-    @expr.Value::Expr(head="=" | "+=" | "-=" | "*=" | "/=" | "//=" | "^=", args=[lhs, rhs]) => {
-      collect_assigned_lhs_names(lhs, names)
+    @expr.Value::Expr(head=h, args=[lhs, rhs]) if h == "=" || is_updating_assignment(h) => {
+      let lhs_names : Array[String] = []
+      collect_assigned_lhs_names(lhs, lhs_names)
+      for name in lhs_names {
+        names.push(name)
+      }
       collect_static_assignment_names(rhs, names)
     }
     @expr.Value::Expr(head="function" | "->", ..) => ()

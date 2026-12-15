@@ -527,10 +527,11 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
     let is_internal = self.slot_internal.get(old_id).unwrap_or(false)
     let is_argument_slot = self.slot_argument.get(old_id).unwrap_or(false) &&
       !is_remapped_argument
-    let assigned_once_argument = self.slot_remap_origin
-      .values()
-      .contains(old_id) &&
-      assignments == 1
+    let has_remapped_binding = self.slot_remap_origin.values().contains(old_id)
+    let source_name = name.to_string()
+    let static_assignments = self.static_assignment_counts.get(source_name).unwrap_or(0)
+    let assigned_once_argument = has_remapped_binding &&
+      assignments == 1 && (!is_argument_slot || static_assignments <= 1)
     if !is_internal &&
       assignments == 1 &&
       (!is_argument_slot || assigned_once_argument) {
