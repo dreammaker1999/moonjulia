@@ -164,13 +164,56 @@ fn compile_quote_node(
     @expr.Value::Expr(head~, args=children) => {
       let child_depth = if head == "quote" { depth + 1 } else { depth }
       let nodes : Array[SyntaxTree] = [symbol_node(head)]
-      for i in 0..<children.length() {
-        let child_dot_rhs = head == "." && i == 1
-        nodes.push(
-          compile_quote_node(children[i], child_depth, child_dot_rhs, ctx, ir),
-        )
+      let mut splatted : @expr.Value? = None
+      let mut last_expr_index = children.length() - 1
+      while last_expr_index > 0 &&
+            children[last_expr_index] is @expr.Value::Line(..) {
+        last_expr_index -= 1
       }
-      emit_quote_expr_call(nodes, ctx, ir)
+      for i in 0..<children.length() {
+        match children[i] {
+          @expr.Value::Expr(
+            head="$",
+            args=[@expr.Value::Expr(head="...", args=[inner])],
+          ) if depth == 1 && i == last_expr_index => splatted = Some(inner)
+          _ => {
+            let child_dot_rhs = head == "." && i == 1
+            nodes.push(
+              compile_quote_node(
+                children[i],
+                child_depth,
+                child_dot_rhs,
+                ctx,
+                ir,
+              ),
+            )
+          }
+        }
+      }
+      match splatted {
+        Some(inner) => {
+          let prefix = emit_tmp(ctx, ir, core_call("tuple", nodes))
+          let values = compile_value(inner, ctx, ir, true, false).unwrap_or(
+            SyntaxTree::leaf("nothing"),
+          )
+          let values = if is_valid_body_argument(ctx, values) {
+            values
+          } else {
+            emit_tmp(ctx, ir, values)
+          }
+          emit_tmp(
+            ctx,
+            ir,
+            core_call("_apply_iterate", [
+              SyntaxTree::leaf("top", value="iterate"),
+              SyntaxTree::leaf("core", value="_expr"),
+              prefix,
+              values,
+            ]),
+          )
+        }
+        None => emit_quote_expr_call(nodes, ctx, ir)
+      }
     }
     _ =>
       match LoweringContext::constant_value(value) {

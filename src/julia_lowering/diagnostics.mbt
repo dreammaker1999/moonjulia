@@ -52,6 +52,7 @@ pub fn validate_lowering(value : @expr.Value) -> Array[LoweringDiagnostic] {
     outer_local_names: [],
     in_let_body: false,
     quote_depth: 0,
+    in_interpolation: false,
     in_symbolic_block: false,
     defined_macro_names,
     known_module_roots,
@@ -92,6 +93,7 @@ pub fn validate_lowering(value : @expr.Value) -> Array[LoweringDiagnostic] {
     outer_local_names: [],
     in_let_body: false,
     quote_depth: 0,
+    in_interpolation: false,
     in_symbolic_block: false,
   }
   ignore(validate_syntax_forms(value, diagnostics, contextual_scope, "", -1))
@@ -664,6 +666,7 @@ struct SyntaxScope {
   outer_local_names : Array[String]
   mut in_let_body : Bool
   quote_depth : Int32
+  in_interpolation : Bool
   in_symbolic_block : Bool
   defined_macro_names : Array[String]
   known_module_roots : Array[String]
@@ -693,6 +696,7 @@ fn syntax_scope_nested(
     outer_local_names: scope.outer_local_names,
     in_let_body: scope.in_let_body,
     quote_depth: scope.quote_depth,
+    in_interpolation: scope.in_interpolation,
     in_symbolic_block: scope.in_symbolic_block,
     defined_macro_names: scope.defined_macro_names,
     known_module_roots: scope.known_module_roots,
@@ -760,6 +764,7 @@ fn constructor_body_scope(
     outer_local_names: inner.outer_local_names,
     in_let_body: inner.in_let_body,
     quote_depth: inner.quote_depth,
+    in_interpolation: inner.in_interpolation,
     in_symbolic_block: inner.in_symbolic_block,
     defined_macro_names: outer.defined_macro_names,
     known_module_roots: outer.known_module_roots,
@@ -816,6 +821,7 @@ fn struct_declaration_scope(
     outer_local_names: scope.outer_local_names,
     in_let_body: scope.in_let_body,
     quote_depth: scope.quote_depth,
+    in_interpolation: scope.in_interpolation,
     in_symbolic_block: scope.in_symbolic_block,
     defined_macro_names: scope.defined_macro_names,
     known_module_roots: scope.known_module_roots,
@@ -998,10 +1004,13 @@ fn validate_syntax_forms(
         "quote_double_dollar",
         "",
       )
-    @expr.Value::Expr(head="$", args=[inner]) if scope.quote_depth > 0 =>
+    @expr.Value::Expr(head="$", args=[inner]) if scope.quote_depth > 0 => {
       // quote 内的插值由 quote lowering 求值；嵌套 quote 的 `$$` 合法。
-      validate_syntax_forms(inner, diagnostics, scope, "quote", 0)
-    @expr.Value::Expr(head="...", ..) if parent_head == "string" => ()
+      let interpolation_scope = { ..scope, in_interpolation: true, }
+      validate_syntax_forms(inner, diagnostics, interpolation_scope, "quote", 0)
+    }
+    @expr.Value::Expr(head="...", ..) if parent_head == "string" ||
+      scope.in_interpolation => ()
     @expr.Value::Expr(head="...", args=[inner]) =>
       if parent_head != "call" &&
         parent_head != "tuple" &&
