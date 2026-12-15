@@ -1938,6 +1938,23 @@ fn compile_new_call(
   } else {
     let converted_args : Array[SyntaxTree] = [struct_type_arg]
     for i in 0..<call_args.length() {
+      let field_type = ctx.ctor_field_types
+        .get(i)
+        .unwrap_or(@expr.Value::Sym("Any"))
+      let actual_type = if field_type is @expr.Value::Sym("Any") {
+        None
+      } else {
+        Some(
+          emit_tmp(
+            ctx,
+            ir,
+            core_call("fieldtype", [
+              struct_type_arg,
+              SyntaxTree::leaf("value", value=(i + 1).to_string()),
+            ]),
+          ),
+        )
+      }
       let value = compile_value(call_args[i], ctx, ir, true, false).unwrap_or(
         SyntaxTree::leaf("nothing"),
       )
@@ -1946,18 +1963,8 @@ fn compile_new_call(
       } else {
         emit_tmp(ctx, ir, value)
       }
-      let field_type = ctx.ctor_field_types
-        .get(i)
-        .unwrap_or(@expr.Value::Sym("Any"))
       converted_args.push(
-        convert_new_field_arg(
-          struct_type_arg,
-          field_type,
-          i + 1,
-          value_arg,
-          ctx,
-          ir,
-        ),
+        convert_new_field_arg(actual_type, value_arg, ctx, ir),
       )
     }
     SyntaxTree::node("new", converted_args)
@@ -1967,26 +1974,15 @@ fn compile_new_call(
 
 ///|
 fn convert_new_field_arg(
-  struct_type : SyntaxTree,
-  field_type : @expr.Value,
-  field_index : Int32,
+  actual_type : SyntaxTree?,
   value : SyntaxTree,
   ctx : LoweringContext,
   ir : LinearIR,
 ) -> SyntaxTree {
-  if field_type is @expr.Value::Sym("Any") {
-    return value
+  match actual_type {
+    None => value
+    Some(type_arg) => convert_new_value(type_arg, value, ctx, ir)
   }
-  ignore(field_type)
-  let actual_type = emit_tmp(
-    ctx,
-    ir,
-    core_call("fieldtype", [
-      struct_type,
-      SyntaxTree::leaf("value", value=field_index.to_string()),
-    ]),
-  )
-  convert_new_value(actual_type, value, ctx, ir)
 }
 
 ///|
