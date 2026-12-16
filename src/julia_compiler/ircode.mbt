@@ -782,8 +782,13 @@ fn dead_const_quoted_expr(expr : IRExpr) -> String {
       })
       .join(", ") +
       "))"
-    "call" if !args.is_empty() =>
-      "(" + args[0] + ")(" + args[1:].to_array().join(", ") + ")"
+    "call" if !args.is_empty() => {
+      let callee = match expr.args[0] {
+        IRValue::SSA(_) => "(" + args[0] + ")"
+        _ => args[0]
+      }
+      callee + "(" + args[1:].to_array().join(", ") + ")"
+    }
     _ => {
       let suffix = if args.is_empty() { "" } else { ", " + args.join(", ") }
       "$(Expr(:" + expr.head + suffix + "))"

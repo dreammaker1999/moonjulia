@@ -239,15 +239,10 @@ fn compile_try_finally(
   ir.statements.push(
     SyntaxTree::node("call", [SyntaxTree::leaf("top", value="rethrow")]),
   )
-  if ctx.finally_frames.is_empty() {
-    emit_pop_exceptions_to(ctx, ir, 0)
-    ir.statements.push(
-      SyntaxTree::node("return", [SyntaxTree::leaf("nothing")]),
-    )
-  } else {
-    // 内层 finally 的异常路径会经过外层 finally；return 动作负责 leave/goto。
-    emit_return_value(ctx, ir, SyntaxTree::leaf("nothing"))
-  }
+  // 与 JuliaLowering 一样，rethrow 后仍调用 emit_return：若外层还有
+  // finally，则登记 return action；否则 leave 剩余 handler、恢复异常栈
+  // 并生成不可达 return。不能在这里直接 return，否则会漏掉外层 leave。
+  emit_return_value(ctx, ir, SyntaxTree::leaf("nothing"))
   ignore(ctx.catch_tokens.pop())
   ir.statements.push(
     SyntaxTree::labeled_node("label", end_label.to_string(), []),
