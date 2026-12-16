@@ -1,0 +1,83 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/julia_lint"
+
+import {
+  "moonbitlang/core/debug",
+  "username/julia_syntax",
+}
+
+// Values
+pub fn all_rules() -> Array[RuleInfo]
+
+pub fn enabled_rule_ids(LintSettings) -> Array[String]
+
+pub fn is_known_rule(String) -> Bool
+
+pub fn lint_source(String, filename? : String, settings? : LintSettings) -> LintOutput
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Finding {
+  rule : String
+  severity : Severity
+  start : Int32
+  end : Int32
+  message : String
+  fix : TextEdit?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FixApplicability {
+  Safe
+  Unsafe
+}
+pub fn FixApplicability::as_str(Self) -> String
+
+pub(all) struct LintOutput {
+  findings : Array[Finding]
+  parse_failed : Bool
+  parse_errors : Array[@julia_syntax.Diagnostic]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LintSettings {
+  select : Array[String]
+  extend_select : Array[String]
+  ignore : Array[String]
+}
+pub fn LintSettings::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RuleInfo {
+  id : String
+  severity : Severity
+  default_on : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Severity {
+  Error
+  Warning
+  Info
+  Hint
+}
+pub fn Severity::as_str(Self) -> String
+pub impl Show for Severity
+
+#derive(Eq)
+type SuppressAction
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextEdit {
+  start : Int32
+  end : Int32
+  replacement : String
+  applicability : FixApplicability
+  description : String
+}
+
+// Type aliases
+
+// Traits
