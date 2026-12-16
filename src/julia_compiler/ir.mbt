@@ -24,6 +24,8 @@ pub(all) struct GlobalRef {
 /// 常量或运行时对象，保留类型名与可比较的文本表示。
 pub(all) enum IRValue {
   Slot(SlotNumber)
+  /// IRCode slot2reg 后的方法参数；编号包含 #self#。
+  Argument(Int32)
   SSA(SSAValue)
   Global(GlobalRef)
   Quote(IRValue)
@@ -72,6 +74,9 @@ pub(all) enum IRStatement {
   GotoIfNot(cond~ : IRValue, dest~ : Int32)
   Enter(catch_dest~ : Int32, scope~ : IRValue?)
   Newvar(SlotNumber)
+  /// IRCode PhiNode：edges 为前驱基本块，0 表示入口边；
+  /// values 与 edges 一一对应。
+  Phi(edges~ : Array[Int32], values~ : Array[IRValue])
   Nothing
   Other(IRValue)
 }

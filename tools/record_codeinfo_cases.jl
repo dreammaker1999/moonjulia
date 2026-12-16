@@ -103,6 +103,19 @@ function fmt_value(io, x)
         print(io, "Slot(", x.id, ")")
     elseif x isa Core.SSAValue
         print(io, "SSA(", x.id, ")")
+    elseif x isa Core.Argument
+        print(io, "Argument(", x.n, ")")
+    elseif x isa Core.PhiNode
+        print(io, "PhiNode(edges=[", join(x.edges, ','), "],values=[")
+        for (i, v) in enumerate(x.values)
+            i > 1 && print(io, ',')
+            if isassigned(x.values, i)
+                fmt_value(io, v)
+            else
+                print(io, "#undef")
+            end
+        end
+        print(io, "])")
     elseif x isa GlobalRef
         modname = replace(string(x.mod), "Main." => "")
         print(io, "Global(", modname, '.', x.name, ")")
@@ -295,4 +308,6 @@ function main()
     println("recorded ", length(results), " cases; codeinfo-producing=", emitted, " -> ", out_path)
 end
 
-main()
+if abspath(PROGRAM_FILE) == @__FILE__
+    main()
+end

@@ -52,6 +52,45 @@ test "dominators and dominance frontier for diamond and loop" {
 }
 
 ///|
+test "slot2ssa promotes arguments and straight-line locals" {
+  let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "x", "y"]
+  ci.nargs = 2
+  ci.code = [
+    test_assign(3, IRValue::Slot({ id: 2, })),
+    IRStatement::Return(Some(IRValue::Slot({ id: 3, }))),
+  ]
+  ci.ssavaluetypes = 2
+  let ir = convert_slot_to_ssa(ci, compute_cfg(ci)).unwrap()
+  assert_eq(ir.arg_count(), 2)
+  assert_true(ir.statements[0] is IRStatement::Other(IRValue::Argument(2)))
+  assert_true(
+    ir.statements[1] is IRStatement::Return(Some(IRValue::SSA({ id: 1, }))),
+  )
+}
+
+///|
+test "slot2ssa places phi nodes in new nodes at acyclic joins" {
+  let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "x", "z"]
+  ci.nargs = 2
+  ci.code = [
+    IRStatement::GotoIfNot(cond=IRValue::Slot({ id: 2, }), dest=4),
+    test_assign(3, IRValue::Literal(IRLiteral::Int64(1))),
+    IRStatement::Goto(label=5),
+    test_assign(3, IRValue::Literal(IRLiteral::Int64(2))),
+    IRStatement::Return(Some(IRValue::Slot({ id: 3, }))),
+  ]
+  ci.ssavaluetypes = 5
+  let ir = convert_slot_to_ssa(ci, compute_cfg(ci)).unwrap()
+  assert_eq(ir.new_nodes.length(), 1)
+  assert_true(ir.new_nodes[0] is IRStatement::Phi(edges=[2, 3], ..))
+  assert_true(
+    ir.statements[4] is IRStatement::Return(Some(IRValue::SSA({ id: 6, }))),
+  )
+}
+
+///|
 test "unreachable predecessors do not remove entry domination at joins" {
   let ci = CodeInfo::new("Main")
   ci.code = [

@@ -162,6 +162,24 @@ fn format_lowered_inference(
 }
 
 ///|
+fn format_lowered_ircode(ir : @julia_lowering.LinearIR) -> String {
+  let nested = collect_codeinfo_irs(ir)
+  let children = if nested.is_empty() { [ir] } else { nested }
+  let mut out = ""
+  for child in children {
+    let ci = @julia_compiler.code_info_from_linear(child)
+    let cfg = @julia_compiler.compute_cfg(ci)
+    out += "METHOD BEGIN\n"
+    match @julia_compiler.convert_slot_to_ssa(ci, cfg) {
+      Some(ircode) => out += @julia_compiler.format_ircode(ci, ircode)
+      None => out += "UNSUPPORTED\n"
+    }
+    out += "METHOD END\n"
+  }
+  out
+}
+
+///|
 fn register_method_codeinfos(
   tree : @julia_lowering.SyntaxTree,
   environment : @julia_compiler.MethodEnvironment,
@@ -285,6 +303,7 @@ fn main {
       args[i] == "lower-ir" ||
       args[i] == "codeinfo-ir" ||
       args[i] == "infer-ir" ||
+      args[i] == "ircode-ir" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
       args[i] == "bench" ||
@@ -483,7 +502,7 @@ fn main {
         let source = stream.text_bytes()
         println(@jl.syntax_node_to_expr(tree, source).to_json())
       }
-    "lower-ir" | "codeinfo-ir" | "infer-ir" => {
+    "lower-ir" | "codeinfo-ir" | "infer-ir" | "ircode-ir" => {
       let verify_codeinfo = args.any(fn(arg) { arg == "--verify" })
       let dominance_codeinfo = args.any(fn(arg) { arg == "--dominance" })
       // Batch lowering baseline: one recorded TSV case per line (see
@@ -617,6 +636,8 @@ fn main {
                   register_method_codeinfos(statement, environment)
                 }
                 format_lowered_inference(lowered, argument_types, environment)
+              } else if command == "ircode-ir" {
+                format_lowered_ircode(lowered)
               } else {
                 @julia_lowering.print_ir(
                   lowered,

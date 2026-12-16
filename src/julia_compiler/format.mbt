@@ -140,6 +140,18 @@ fn format_statement(out : StringBuilder, statement : IRStatement) -> Unit {
       out.write_string("newvar ")
       format_value(out, IRValue::Slot(slot))
     }
+    IRStatement::Phi(edges~, values~) => {
+      out.write_string("PhiNode(edges=[")
+      out.write_string(edges.map(fn(e) { e.to_string() }).join(","))
+      out.write_string("],values=[")
+      for i, value in values {
+        if i > 0 {
+          out.write_char(',')
+        }
+        format_value(out, value)
+      }
+      out.write_string("])")
+    }
     IRStatement::Nothing => out.write_string("Literal(Nothing)")
     IRStatement::Other(value) => format_value(out, value)
   }
@@ -151,6 +163,11 @@ fn format_value(out : StringBuilder, value : IRValue) -> Unit {
     IRValue::Slot(slot) => {
       out.write_string("Slot(")
       out.write_string(slot.id.to_string())
+      out.write_char(')')
+    }
+    IRValue::Argument(id) => {
+      out.write_string("Argument(")
+      out.write_string(id.to_string())
       out.write_char(')')
     }
     IRValue::SSA(value) => {

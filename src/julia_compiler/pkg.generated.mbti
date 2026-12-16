@@ -16,9 +16,13 @@ pub fn compute_dominators(CFG) -> DominatorTree
 
 pub fn compute_slot_liveness(CodeInfo, CFG) -> SlotLiveness
 
+pub fn convert_slot_to_ssa(CodeInfo, CFG) -> IRCode?
+
 pub fn format_code_info(CodeInfo, cfg? : Bool, defuse? : Bool) -> String
 
 pub fn format_inference_result(CodeInfo, InferenceResult) -> String
+
+pub fn format_ircode(CodeInfo, IRCode) -> String
 
 pub fn infer_code_info(CodeInfo, CFG) -> InferenceResult
 
@@ -33,6 +37,8 @@ pub fn ir_type_name(IRType) -> String
 pub fn scan_slot_def_use(CodeInfo) -> Array[SlotDefUse]
 
 pub fn scan_ssa_def_use(CodeInfo) -> SSAUseDef
+
+pub fn slot_to_ssa_supported(CodeInfo, CFG) -> Bool
 
 pub fn validate_code_info(CodeInfo) -> Array[IRValidationIssue]
 
@@ -115,6 +121,15 @@ pub(all) struct GlobalRef {
   name : String
 }
 
+pub(all) struct IRCode {
+  statements : Array[IRStatement]
+  new_nodes : Array[IRStatement]
+  types : Array[IRType]
+  arg_count : Int32
+}
+pub fn IRCode::arg_count(Self) -> Int32
+pub fn IRCode::statements(Self) -> Array[IRStatement]
+
 pub(all) struct IRExpr {
   head : String
   args : Array[IRValue]
@@ -146,6 +161,7 @@ pub(all) enum IRStatement {
   GotoIfNot(cond~ : IRValue, dest~ : Int32)
   Enter(catch_dest~ : Int32, scope~ : IRValue?)
   Newvar(SlotNumber)
+  Phi(edges~ : Array[Int32], values~ : Array[IRValue])
   Nothing
   Other(IRValue)
 }
@@ -191,6 +207,7 @@ pub fn IRValidationIssue::message(Self) -> String
 
 pub(all) enum IRValue {
   Slot(SlotNumber)
+  Argument(Int32)
   SSA(SSAValue)
   Global(GlobalRef)
   Quote(IRValue)
