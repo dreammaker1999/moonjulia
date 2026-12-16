@@ -120,6 +120,8 @@ pub(all) struct InferenceResult {
   storage_types : Array[IRType]
   /// 每个基本块入口经条件边 refine 后的 `bbstate.vartable`。
   block_inputs : Array[Array[IRType]?]
+  /// `VarState.undef == false` 的位置为 true；汇合时取所有可达入边的 AND。
+  block_input_defined : Array[Array[Bool]?]
   return_type : IRType
   iterations : Int32
 }
@@ -165,6 +167,21 @@ pub fn InferenceResult::block_input_type(
   }
   match self.block_inputs[block] {
     Some(slots) if slot >= 1 && slot < slots.length() => Some(slots[slot])
+    _ => None
+  }
+}
+
+///|
+pub fn InferenceResult::block_input_defined(
+  self : InferenceResult,
+  block : Int32,
+  slot : Int32,
+) -> Bool? {
+  if block < 1 || block >= self.block_input_defined.length() {
+    return None
+  }
+  match self.block_input_defined[block] {
+    Some(values) if slot >= 1 && slot < values.length() => Some(values[slot])
     _ => None
   }
 }
@@ -253,6 +270,14 @@ fn infer_code_info_state(
 ) -> InferenceResult {
   let slot_count = ci.slotnames.length()
   let entry_slots = Array::make(slot_count + 1, IRType::Bottom)
+  let entry_defined = Array::make(slot_count + 1, false)
+  // 对应 InferenceState 初始化：只有实际传入的参数 `i <= nargtypes`
+  // 的 `VarState.undef` 为 false，而非所有声明的 nargs。
+  let nargtypes = if argument_types.is_empty() {
+    ci.nargs
+  } else {
+    Int32::min(ci.nargs, argument_types.length() + 1)
+  }
   for id in 1..<=ci.nargs {
     if id < entry_slots.length() {
       entry_slots[id] = if id >= 2 && id - 2 < argument_types.length() {
@@ -262,8 +287,17 @@ fn infer_code_info_state(
       }
     }
   }
+  for id in 1..<=nargtypes {
+    if id < entry_defined.length() {
+      entry_defined[id] = true
+    }
+  }
   let ssa_types = Array::make(ci.code.length() + 1, IRType::Any)
   let block_inputs : Array[Array[IRType]?] = Array::make(
+    cfg.blocks.length() + 1,
+    None,
+  )
+  let block_input_defined : Array[Array[Bool]?] = Array::make(
     cfg.blocks.length() + 1,
     None,
   )
@@ -271,7 +305,15 @@ fn infer_code_info_state(
     cfg.blocks.length() + 1,
     None,
   )
+  let block_output_defined : Array[Array[Bool]?] = Array::make(
+    cfg.blocks.length() + 1,
+    None,
+  )
   let exception_inputs : Array[Array[IRType]?] = Array::make(
+    cfg.blocks.length() + 1,
+    None,
+  )
+  let exception_input_defined : Array[Array[Bool]?] = Array::make(
     cfg.blocks.length() + 1,
     None,
   )
@@ -283,12 +325,14 @@ fn infer_code_info_state(
     iterations += 1
     for b in 1..<=cfg.blocks.length() {
       let mut merged : Array[IRType]? = exception_inputs[b]
+      let mut merged_defined : Array[Bool]? = exception_input_defined[b]
       for pred in cfg.blocks[b - 1].preds {
         if pred == 0 {
           // catch 块也有虚拟 0 前驱，但它不是函数入口数据流；
           // 其状态只由异常传播提供。
           if b == 1 {
             merged = Some(entry_slots.copy())
+            merged_defined = Some(entry_defined.copy())
           }
           continue
         }
@@ -296,8 +340,8 @@ fn infer_code_info_state(
           !branch_edge_is_feasible(ci, cfg, pred, b, ssa_types) {
           continue
         }
-        match block_outputs[pred] {
-          Some(out) => {
+        match (block_outputs[pred], block_output_defined[pred]) {
+          (Some(out), Some(out_defined)) => {
             let edge_slots = out.copy()
             refine_edge_slots(ci, cfg, pred, b, edge_slots, ssa_types)
             match merged {
@@ -309,32 +353,51 @@ fn infer_code_info_state(
                 merged = Some(current)
               }
             }
+            match merged_defined {
+              None => merged_defined = Some(out_defined.copy())
+              Some(current) => {
+                for slot in 1..<=slot_count {
+                  current[slot] = current[slot] && out_defined[slot]
+                }
+                merged_defined = Some(current)
+              }
+            }
           }
-          None => ()
+          _ => ()
         }
       }
-      let input_slots = match merged {
-        Some(slots) => slots
-        None =>
+      let (input_slots, input_defined) = match (merged, merged_defined) {
+        (Some(slots), Some(defined)) => (slots, defined)
+        _ =>
           if b == 1 {
-            entry_slots.copy()
+            (entry_slots.copy(), entry_defined.copy())
           } else {
-            if block_inputs[b] is Some(_) {
+            if block_inputs[b] is Some(_) || block_input_defined[b] is Some(_) {
               block_inputs[b] = None
+              block_input_defined[b] = None
               changed = true
             }
             block_outputs[b] = None
+            block_output_defined[b] = None
             continue
           }
       }
-      match block_inputs[b] {
-        Some(old) if slot_states_equal(old, input_slots) => continue
-        _ => {
-          block_inputs[b] = Some(input_slots.copy())
-          changed = true
-        }
+      let same_types = match block_inputs[b] {
+        Some(old) => slot_states_equal(old, input_slots)
+        None => false
       }
+      let same_defined = match block_input_defined[b] {
+        Some(old) => old == input_defined
+        None => false
+      }
+      if same_types && same_defined {
+        continue
+      }
+      block_inputs[b] = Some(input_slots.copy())
+      block_input_defined[b] = Some(input_defined.copy())
+      changed = true
       let slots = input_slots
+      let defined = input_defined
       let range = cfg.blocks[b - 1].range
       let mut terminated_bottom = false
       for inst in range.first..<=range.last {
@@ -343,17 +406,19 @@ fn infer_code_info_state(
         }
         let statement = ci.code[inst - 1]
         let stmt_type = infer_statement(
-          statement, slots, ssa_types, inst, environment, return_cache, call_stack,
+          statement, slots, defined, ssa_types, inst, environment, return_cache,
+          call_stack,
         )
         ssa_types[inst] = stmt_type
+        update_defined_after_statement(statement, stmt_type, defined)
         match statement {
           IRStatement::Return(value) => {
             let returned = match value {
               Some(returned_value) =>
                 inferred_return_type(
                   infer_value(
-                    returned_value, slots, ssa_types, inst, environment, return_cache,
-                    call_stack,
+                    returned_value, slots, defined, ssa_types, inst, environment,
+                    return_cache, call_stack,
                   ),
                 )
               None => IRType::Nothing
@@ -363,7 +428,9 @@ fn infer_code_info_state(
           _ => ()
         }
         if types_equal(stmt_type, IRType::Bottom) {
-          if propagate_exception_input(ci, cfg, b, slots, exception_inputs) {
+          if propagate_exception_input(
+              ci, cfg, b, slots, defined, exception_inputs, exception_input_defined,
+            ) {
             changed = true
           }
           terminated_bottom = true
@@ -372,8 +439,10 @@ fn infer_code_info_state(
       }
       if terminated_bottom {
         block_outputs[b] = None
+        block_output_defined[b] = None
       } else {
         block_outputs[b] = Some(slots)
+        block_output_defined[b] = Some(defined)
       }
     }
   }
@@ -426,6 +495,7 @@ fn infer_code_info_state(
     slot_types: final_slots,
     storage_types,
     block_inputs,
+    block_input_defined,
     return_type,
     iterations,
   }
@@ -493,6 +563,33 @@ fn is_exception_cfg_edge(
 }
 
 ///|
+/// 对应 `abstract_eval_basic_statement` 中 `NewvarNode` 与赋值产生的
+/// `StateUpdate`。RHS 为 Bottom 的赋值不会把 LHS 标记为已定义。
+fn update_defined_after_statement(
+  statement : IRStatement,
+  stmt_type : IRType,
+  defined : Array[Bool],
+) -> Unit {
+  match statement {
+    IRStatement::Newvar(slot) =>
+      if slot.id >= 1 && slot.id < defined.length() {
+        defined[slot.id] = false
+      }
+    IRStatement::Other(IRValue::Expr(expr)) | IRStatement::Expr(expr) =>
+      if expr.head == "=" &&
+        expr.args.length() >= 2 &&
+        !types_equal(stmt_type, IRType::Bottom) {
+        match expr.args[0] {
+          IRValue::Slot(slot) if slot.id >= 1 && slot.id < defined.length() =>
+            defined[slot.id] = true
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
 /// `propagate_to_error_handler!` 的最小结构化版本：从抛出点沿包含
 /// 该指令的 Enter 区域找到 catch 块，并汇合当前 slot 状态。
 fn propagate_exception_input(
@@ -500,7 +597,9 @@ fn propagate_exception_input(
   cfg : CFG,
   throw_block : Int32,
   slots : Array[IRType],
+  defined : Array[Bool],
   exception_inputs : Array[Array[IRType]?],
+  exception_input_defined : Array[Array[Bool]?],
 ) -> Bool {
   let throw_inst = cfg.blocks[throw_block - 1].range.last
   let mut innermost_enter = 0
@@ -525,13 +624,14 @@ fn propagate_exception_input(
   if catch_block < 1 || catch_block >= exception_inputs.length() {
     return false
   }
+  let mut updated = false
   match exception_inputs[catch_block] {
     None => {
       exception_inputs[catch_block] = Some(slots.copy())
-      true
+      exception_input_defined[catch_block] = Some(defined.copy())
+      updated = true
     }
     Some(old) => {
-      let mut updated = false
       for slot in 1..<old.length() {
         let joined = old[slot].join(slots[slot])
         if !types_equal(joined, old[slot]) {
@@ -539,12 +639,27 @@ fn propagate_exception_input(
           updated = true
         }
       }
-      if updated {
-        exception_inputs[catch_block] = Some(old)
-      }
-      updated
+      exception_inputs[catch_block] = Some(old)
     }
   }
+  match exception_input_defined[catch_block] {
+    None if exception_inputs[catch_block] is Some(_) => {
+      exception_input_defined[catch_block] = Some(defined.copy())
+      updated = true
+    }
+    Some(old) => {
+      for slot in 1..<old.length() {
+        let merged = old[slot] && defined[slot]
+        if old[slot] != merged {
+          old[slot] = merged
+          updated = true
+        }
+      }
+      exception_input_defined[catch_block] = Some(old)
+    }
+    None => ()
+  }
+  updated
 }
 
 ///|
@@ -564,6 +679,7 @@ fn statement_was_reached(
 fn infer_statement(
   statement : IRStatement,
   slots : Array[IRType],
+  defined : Array[Bool],
   ssa_types : Array[IRType],
   inst : Int32,
   environment : MethodEnvironment,
@@ -573,18 +689,19 @@ fn infer_statement(
   match statement {
     IRStatement::Other(value) =>
       infer_value(
-        value, slots, ssa_types, inst, environment, return_cache, call_stack,
+        value, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
       )
     IRStatement::Expr(expr) =>
       infer_expr(
-        expr, slots, ssa_types, inst, environment, return_cache, call_stack,
+        expr, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
       )
     IRStatement::Return(value) => {
       match value {
         Some(value) =>
           ignore(
             infer_value(
-              value, slots, ssa_types, inst, environment, return_cache, call_stack,
+              value, slots, defined, ssa_types, inst, environment, return_cache,
+              call_stack,
             ),
           )
         None => ()
@@ -595,7 +712,7 @@ fn infer_statement(
     IRStatement::GotoIfNot(cond=value, ..) => {
       ignore(
         infer_value(
-          value, slots, ssa_types, inst, environment, return_cache, call_stack,
+          value, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
         ),
       )
       IRType::Any
@@ -603,7 +720,7 @@ fn infer_statement(
     IRStatement::Enter(scope=Some(value), ..) => {
       ignore(
         infer_value(
-          value, slots, ssa_types, inst, environment, return_cache, call_stack,
+          value, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
         ),
       )
       IRType::Any
@@ -616,6 +733,7 @@ fn infer_statement(
 fn infer_value(
   value : IRValue,
   slots : Array[IRType],
+  defined : Array[Bool],
   ssa_types : Array[IRType],
   inst : Int32,
   environment : MethodEnvironment,
@@ -664,7 +782,7 @@ fn infer_value(
     IRValue::Symbol(_) => IRType::Symbol
     IRValue::Expr(expr) =>
       infer_expr(
-        expr, slots, ssa_types, inst, environment, return_cache, call_stack,
+        expr, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
       )
     _ => IRType::Any
   }
@@ -674,6 +792,7 @@ fn infer_value(
 fn infer_expr(
   expr : IRExpr,
   slots : Array[IRType],
+  defined : Array[Bool],
   ssa_types : Array[IRType],
   inst : Int32,
   environment : MethodEnvironment,
@@ -685,6 +804,7 @@ fn infer_expr(
       let ty = infer_value(
         expr.args[1],
         slots,
+        defined,
         ssa_types,
         inst,
         environment,
@@ -702,7 +822,7 @@ fn infer_expr(
       for arg in expr.args {
         ignore(
           infer_value(
-            arg, slots, ssa_types, inst, environment, return_cache, call_stack,
+            arg, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
           ),
         )
       }
@@ -712,6 +832,7 @@ fn infer_expr(
         let value_type = infer_value(
           expr.args[i],
           slots,
+          defined,
           ssa_types,
           inst,
           environment,
@@ -732,10 +853,14 @@ fn infer_expr(
             _ => None
           }
           match tested_slot {
-            Some(id) if id >= 1 &&
-              id < slots.length() &&
-              types_equal(slots[id], IRType::Bottom) =>
-              IRType::Const("false", "Bool")
+            Some(id) if id >= 1 && id < slots.length() =>
+              if types_equal(slots[id], IRType::Bottom) {
+                IRType::Const("false", "Bool")
+              } else if defined[id] {
+                IRType::Const("true", "Bool")
+              } else {
+                IRType::Bool
+              }
             _ => IRType::Bool
           }
         }
@@ -802,10 +927,14 @@ fn infer_expr(
         _ => None
       }
       match tested_slot {
-        Some(id) if id >= 1 &&
-          id < slots.length() &&
-          types_equal(slots[id], IRType::Bottom) =>
-          IRType::Const("false", "Bool")
+        Some(id) if id >= 1 && id < slots.length() =>
+          if types_equal(slots[id], IRType::Bottom) {
+            IRType::Const("false", "Bool")
+          } else if defined[id] {
+            IRType::Const("true", "Bool")
+          } else {
+            IRType::Bool
+          }
         _ => IRType::Bool
       }
     }
@@ -814,7 +943,7 @@ fn infer_expr(
       for arg in expr.args {
         ignore(
           infer_value(
-            arg, slots, ssa_types, inst, environment, return_cache, call_stack,
+            arg, slots, defined, ssa_types, inst, environment, return_cache, call_stack,
           ),
         )
       }

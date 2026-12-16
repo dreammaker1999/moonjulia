@@ -165,6 +165,13 @@ priv struct PhiCPlacement {
   node_index : Int32
   enter_inst : Int32
   values : Array[IRValue]
+  undef_node_index : Int32?
+  definitely_undefined : Bool
+}
+
+///|
+priv struct SlotUndefAnalysis {
+  block_inputs : Array[Array[Bool]?]
 }
 
 ///|
@@ -195,6 +202,9 @@ fn convert_join_slots(
   let placements : Array[PhiPlacement] = []
   let phic_placements : Array[PhiCPlacement] = []
   let catch_regions = collect_try_catch_regions(ci, cfg)
+  let undef_analysis = compute_slot_undef_analysis(
+    ci, cfg, catch_regions, inference,
+  )
   let mut next_new_node = 0
   // 对应 construct_ssa! 的外层 slot 循环：φ/φᶜ 按 slot、再按活跃块
   // 与 IDF 的顺序创建，新节点编号不能按基本块重新排序。
@@ -211,14 +221,39 @@ fn convert_join_slots(
         if region.leave_block != b {
           continue
         }
+        let entry_defined = match inference {
+          Some(result) => result.block_input_defined(b, du.slot).unwrap_or(true)
+          None =>
+            match undef_analysis.block_inputs[b] {
+              Some(values) if du.slot < values.length() => values[du.slot]
+              _ => true
+            }
+        }
+        let entry_type = match inference {
+          Some(result) => result.block_input_type(b, du.slot)
+          None => None
+        }
+        let definitely_undefined = !entry_defined &&
+          entry_type is Some(IRType::Bottom)
+        let needs_undef_node = !entry_defined && !definitely_undefined
+        let undef_node_index = if needs_undef_node {
+          Some(next_new_node + 1)
+        } else {
+          None
+        }
         phic_placements.push({
           block: b,
           slot: du.slot,
           node_index: next_new_node,
           enter_inst: region.enter_inst,
           values: [],
+          undef_node_index,
+          definitely_undefined,
         })
         next_new_node += 1
+        if needs_undef_node {
+          next_new_node += 1
+        }
         if !live.def_bbs.contains(b) {
           live.def_bbs.push(b)
         }
@@ -258,6 +293,13 @@ fn convert_join_slots(
   for placement in phic_placements {
     new_nodes[placement.node_index] = IRStatement::PhiC(values=[])
     new_node_blocks[placement.node_index] = placement.block
+    match placement.undef_node_index {
+      Some(index) => {
+        new_nodes[index] = IRStatement::PhiC(values=[])
+        new_node_blocks[index] = placement.block
+      }
+      None => ()
+    }
   }
   let ssa_map = Array::make(ci.code.length() + 1, 0)
   let inserted_unreachable_returns : Set[Int32] = Set::new()
@@ -331,9 +373,11 @@ fn convert_join_slots(
           continue
         }
         initial_upsilons.add(key)
+        let defined = placement.slot <= ci.nargs
         emit_phic_upsilon(
           placement,
           incoming[placement.slot],
+          defined,
           region.enter_block,
           ci.code.length(),
           new_nodes,
@@ -425,41 +469,100 @@ fn convert_join_slots(
           }
         _ => None
       }
-      let replace_isdefined = match undefined_slot {
-        Some(slot) =>
-          match inference {
-            Some(result) =>
-              types_equal(
-                result.block_input_type(b, slot).unwrap_or(IRType::Any),
-                IRType::Bottom,
-              )
-            None => false
-          }
-        None => false
+      let undefined_placement = match undefined_slot {
+        Some(slot) => find_phic_placement(phic_placements, b, slot)
+        None => None
       }
-      let constant_false_branch = match original_statement {
+      let isdefined_replacement : IRValue? = match undefined_placement {
+        Some(placement) if placement.definitely_undefined =>
+          Some(IRValue::Literal(IRLiteral::Bool(false)))
+        Some(placement) =>
+          match placement.undef_node_index {
+            Some(index) =>
+              Some(IRValue::SSA({ id: ci.code.length() + index + 1, }))
+            None => Some(IRValue::Literal(IRLiteral::Bool(true)))
+          }
+        None =>
+          match undefined_slot {
+            Some(slot) =>
+              match inference {
+                Some(result) =>
+                  if types_equal(
+                      result.block_input_type(b, slot).unwrap_or(IRType::Any),
+                      IRType::Bottom,
+                    ) {
+                    Some(IRValue::Literal(IRLiteral::Bool(false)))
+                  } else {
+                    None
+                  }
+                None => None
+              }
+            None => None
+          }
+      }
+      let replace_isdefined = isdefined_replacement.is_some()
+      let constant_branch_value : Bool? = match original_statement {
         IRStatement::GotoIfNot(cond~, ..) =>
           match cond {
-            IRValue::Literal(IRLiteral::Bool(false)) => true
+            IRValue::Literal(IRLiteral::Bool(value)) => Some(value)
             IRValue::SSA(ssa) =>
               match inference {
                 Some(result) =>
-                  types_equal(
-                    result.ssa_type(ssa.id),
-                    IRType::Const("false", "Bool"),
-                  )
-                None => false
+                  if types_equal(
+                      result.ssa_type(ssa.id),
+                      IRType::Const("false", "Bool"),
+                    ) {
+                    Some(false)
+                  } else if types_equal(
+                      result.ssa_type(ssa.id),
+                      IRType::Const("true", "Bool"),
+                    ) {
+                    Some(true)
+                  } else {
+                    None
+                  }
+                None => None
               }
-            _ => false
+            _ => None
           }
-        _ => false
+        _ => None
       }
-      let statement = if replace_isdefined {
-        IRStatement::Other(IRValue::Literal(IRLiteral::Bool(false)))
-      } else {
-        lower_cfg_statement(original_statement, incoming, ssa_map, cfg)
+      let constant_false_branch = constant_branch_value == Some(false)
+      let constant_true_branch = constant_branch_value == Some(true)
+      let statement = match isdefined_replacement {
+        Some(value) => IRStatement::Other(value)
+        None => lower_cfg_statement(original_statement, incoming, ssa_map, cfg)
+      }
+      if !replace_isdefined {
+        let read_slots = statement_read_slots(original_statement)
+        for slot in read_slots {
+          match find_phic_placement(phic_placements, b, slot) {
+            Some(placement) =>
+              match placement.undef_node_index {
+                Some(index) => {
+                  let undef_ssa = IRValue::SSA({
+                    id: ci.code.length() + index + 1,
+                  })
+                  let name = ci.slotnames[slot - 1]
+                  new_nodes.push(
+                    IRStatement::Other(
+                      IRValue::Expr(IRExpr::{
+                        head: "throw_undef_if_not",
+                        args: [IRValue::Symbol(name), undef_ssa],
+                      }),
+                    ),
+                  )
+                  new_node_blocks.push(b)
+                }
+                None => ()
+              }
+            None => ()
+          }
+        }
       }
       let statement = match statement {
+        IRStatement::GotoIfNot(cond~, dest~) if constant_true_branch =>
+          IRStatement::Nothing
         IRStatement::GotoIfNot(cond~, dest~) if constant_false_branch => {
           let dest_block = block_for_ircode(cfg, dest)
           let fallthrough_unreachable = match inference {
@@ -511,6 +614,7 @@ fn convert_join_slots(
                       emit_phic_upsilon(
                         placement,
                         Some(IRValue::SSA({ id: new_id, })),
+                        true,
                         b,
                         ci.code.length(),
                         new_nodes,
@@ -628,6 +732,238 @@ fn prune_unreachable_cfg_edges(cfg : CFG, inference : InferenceResult) -> Unit {
 }
 
 ///|
+fn compute_slot_undef_analysis(
+  ci : CodeInfo,
+  cfg : CFG,
+  regions : Array[TryCatchRegion],
+  inference : InferenceResult?,
+) -> SlotUndefAnalysis {
+  let nblocks = cfg.blocks.length()
+  let nslots = ci.slotnames.length()
+  let inputs : Array[Array[Bool]?] = Array::make(nblocks + 1, None)
+  let exception_inputs : Array[Array[Bool]?] = Array::make(nblocks + 1, None)
+  let entry = Array::make(nslots + 1, false)
+  for id in 1..<=ci.nargs {
+    entry[id] = true
+  }
+  let mut changed = true
+  let mut rounds = 0
+  while changed && rounds <= nblocks + 2 {
+    changed = false
+    rounds += 1
+    for b in 1..<=nblocks {
+      match inference {
+        Some(result) if !result.block_is_reachable(b) => continue
+        _ => ()
+      }
+      let mut merged : Array[Bool]? = exception_inputs[b]
+      for pred in cfg.blocks[b - 1].preds {
+        if pred == 0 {
+          if b == 1 {
+            merged = Some(entry.copy())
+          }
+          continue
+        }
+        if pred < 1 || pred > nblocks {
+          continue
+        }
+        if is_exception_edge_for_undef(ci, cfg, pred, b) {
+          continue
+        }
+        match inputs[pred] {
+          Some(_) => {
+            // 使用前驱语句执行后的状态，而非其入口状态。
+            let outgoing = inputs[pred].unwrap().copy()
+            apply_block_definition_bits(ci, cfg, pred, outgoing)
+            merged = Some(
+              match merged {
+                None => outgoing
+                Some(old) =>
+                  old
+                  .iter()
+                  .zip(outgoing.iter())
+                  .map(fn(pair) { pair.0 && pair.1 })
+                  .collect()
+              },
+            )
+          }
+          None => ()
+        }
+      }
+      let state = match merged {
+        Some(state) => state
+        None => continue
+      }
+      match inputs[b] {
+        Some(old) if old == state => ()
+        _ => {
+          inputs[b] = Some(state.copy())
+          changed = true
+        }
+      }
+      let range = cfg.blocks[b - 1].range
+      for inst in range.first..<=range.last {
+        if inst < 1 || inst > ci.code.length() {
+          continue
+        }
+        if statement_defines_slot(ci.code[inst - 1]) is Some(slot) {
+          if slot < state.length() {
+            state[slot] = true
+          }
+        } else if statement_is_newvar(ci.code[inst - 1]) is Some(slot) {
+          if slot < state.length() {
+            state[slot] = false
+          }
+        }
+        let bottom = match inference {
+          Some(result) => types_equal(result.ssa_type(inst), IRType::Bottom)
+          None => false
+        }
+        if bottom {
+          match innermost_region_for_inst(regions, inst) {
+            Some(region) => {
+              let catch_block = region.leave_block
+              match exception_inputs[catch_block] {
+                None => {
+                  exception_inputs[catch_block] = Some(state.copy())
+                  changed = true
+                }
+                Some(old) =>
+                  for slot in 1..<old.length() {
+                    let updated = old[slot] && state[slot]
+                    if old[slot] != updated {
+                      old[slot] = updated
+                      changed = true
+                    }
+                  }
+              }
+            }
+            None => ()
+          }
+          break
+        }
+      }
+    }
+  }
+  { block_inputs: inputs, }
+}
+
+///|
+fn is_exception_edge_for_undef(
+  ci : CodeInfo,
+  cfg : CFG,
+  pred : Int32,
+  target : Int32,
+) -> Bool {
+  let first = cfg.blocks[pred - 1].range.first
+  if first < 1 || first > ci.code.length() {
+    return false
+  }
+  match ci.code[first - 1] {
+    IRStatement::Enter(catch_dest~, ..) =>
+      catch_dest != 0 && block_for_ircode(cfg, catch_dest) == target
+    _ => false
+  }
+}
+
+///|
+fn apply_block_definition_bits(
+  ci : CodeInfo,
+  cfg : CFG,
+  b : Int32,
+  state : Array[Bool],
+) -> Unit {
+  let range = cfg.blocks[b - 1].range
+  for inst in range.first..<=range.last {
+    if inst < 1 || inst > ci.code.length() {
+      continue
+    }
+    match statement_defines_slot(ci.code[inst - 1]) {
+      Some(slot) if slot < state.length() => state[slot] = true
+      _ =>
+        match statement_is_newvar(ci.code[inst - 1]) {
+          Some(slot) if slot < state.length() => state[slot] = false
+          _ => ()
+        }
+    }
+  }
+}
+
+///|
+fn statement_read_slots(statement : IRStatement) -> Array[Int32] {
+  let result : Array[Int32] = []
+  fn collect(value : IRValue) -> Unit {
+    match value {
+      IRValue::Slot(slot) =>
+        if !result.contains(slot.id) {
+          result.push(slot.id)
+        }
+      IRValue::Expr(expr) => {
+        let start = if expr.head == "=" && expr.args.length() >= 2 {
+          1
+        } else {
+          0
+        }
+        for i in start..<expr.args.length() {
+          collect(expr.args[i])
+        }
+      }
+      _ => ()
+    }
+  }
+  match statement {
+    IRStatement::Other(value) => collect(value)
+    IRStatement::Expr(expr) => collect(IRValue::Expr(expr))
+    IRStatement::Return(Some(value)) => collect(value)
+    IRStatement::GotoIfNot(cond~, ..) => collect(cond)
+    _ => ()
+  }
+  result
+}
+
+///|
+fn statement_defines_slot(statement : IRStatement) -> Int32? {
+  let expr = match statement {
+    IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
+    IRStatement::Expr(expr) => Some(expr)
+    _ => None
+  }
+  match expr {
+    Some(expr) if expr.head == "=" && expr.args.length() >= 2 =>
+      match expr.args[0] {
+        IRValue::Slot(slot) => Some(slot.id)
+        _ => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn statement_is_newvar(statement : IRStatement) -> Int32? {
+  match statement {
+    IRStatement::Newvar(slot) => Some(slot.id)
+    _ => None
+  }
+}
+
+///|
+fn innermost_region_for_inst(
+  regions : Array[TryCatchRegion],
+  inst : Int32,
+) -> TryCatchRegion? {
+  let mut best : TryCatchRegion? = None
+  for region in regions {
+    if region.enter_inst < inst && inst < region.catch_inst {
+      match best {
+        Some(current) if current.enter_inst > region.enter_inst => ()
+        _ => best = Some(region)
+      }
+    }
+  }
+  best
+}
+
+///|
 fn collect_try_catch_regions(ci : CodeInfo, cfg : CFG) -> Array[TryCatchRegion] {
   let regions : Array[TryCatchRegion] = []
   for inst, statement in ci.code {
@@ -660,9 +996,24 @@ fn phic_placement_for(
 }
 
 ///|
+fn find_phic_placement(
+  placements : Array[PhiCPlacement],
+  block : Int32,
+  slot : Int32,
+) -> PhiCPlacement? {
+  for placement in placements {
+    if placement.block == block && placement.slot == slot {
+      return Some(placement)
+    }
+  }
+  None
+}
+
+///|
 fn emit_phic_upsilon(
   placement : PhiCPlacement,
   value : IRValue?,
+  defined : Bool,
   block : Int32,
   original_count : Int32,
   new_nodes : Array[IRStatement],
@@ -676,6 +1027,22 @@ fn emit_phic_upsilon(
   new_nodes[placement.node_index] = IRStatement::PhiC(
     values=placement.values.copy(),
   )
+  match placement.undef_node_index {
+    Some(undef_index) => {
+      let undef_upsilon_index = new_nodes.length()
+      let undef_upsilon_id = original_count + undef_upsilon_index + 1
+      let bool_value = IRValue::Literal(IRLiteral::Bool(defined))
+      new_nodes.push(IRStatement::Upsilon(Some(bool_value)))
+      new_node_blocks.push(block)
+      let undef_values = match new_nodes[undef_index] {
+        IRStatement::PhiC(values~) => values
+        _ => []
+      }
+      undef_values.push(IRValue::SSA({ id: undef_upsilon_id, }))
+      new_nodes[undef_index] = IRStatement::PhiC(values=undef_values)
+    }
+    None => ()
+  }
 }
 
 ///|

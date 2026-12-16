@@ -232,9 +232,11 @@ pub(all) struct InferenceResult {
   slot_types : Array[IRType]
   storage_types : Array[IRType]
   block_inputs : Array[Array[IRType]?]
+  block_input_defined : Array[Array[Bool]?]
   return_type : IRType
   iterations : Int32
 }
+pub fn InferenceResult::block_input_defined(Self, Int32, Int32) -> Bool?
 pub fn InferenceResult::block_input_type(Self, Int32, Int32) -> IRType?
 pub fn InferenceResult::block_is_reachable(Self, Int32) -> Bool
 pub fn InferenceResult::iterations(Self) -> Int32
