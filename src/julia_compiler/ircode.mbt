@@ -221,6 +221,12 @@ fn convert_join_slots(
         if region.leave_block != b {
           continue
         }
+        // construct_ssa! 在 `sv.bb_states[li] === nothing` 时跳过整个
+        // PhiC 放置；不可达 catch 不参与 slot 汇合。
+        match inference {
+          Some(result) if !result.block_is_reachable(b) => continue
+          _ => ()
+        }
         let entry_defined = match inference {
           Some(result) => result.block_input_defined(b, du.slot).unwrap_or(true)
           None =>
@@ -260,6 +266,10 @@ fn convert_join_slots(
       }
     }
     for b in iterated_dominance_frontier(cfg, live, domtree) {
+      match inference {
+        Some(result) if !result.block_is_reachable(b) => continue
+        _ => ()
+      }
       if phic_placements.any(fn(p) { p.block == b && p.slot == du.slot }) {
         continue
       }
@@ -444,8 +454,15 @@ fn convert_join_slots(
         }
         let range = cfg.blocks[b - 1].range
         if range.last > inst {
-          // 抛出调用本身保留；块尾改成 ReturnNode()，中间语句在
-          // Julia 中被推断为 Const(...) 并由后续压缩阶段清除。
+          // `convert_to_ircode!` 将 must-throw 之后的块内语句保留为
+          // `Core.Const(:(...))`，并把原块尾改成 ReturnNode()。
+          let mut dead = inst + 1
+          while dead < range.last {
+            if dead >= 1 && dead <= ci.code.length() {
+              statements[dead - 1] = dead_const_statement(ci.code[dead - 1])
+            }
+            dead += 1
+          }
           statements[range.last - 1] = IRStatement::Return(None)
         } else {
           // 抛出调用就是原块尾：Julia 在其后插入 ReturnNode()，
@@ -456,6 +473,28 @@ fn convert_join_slots(
         break
       }
       let original_statement = ci.code[inst - 1]
+      let enter_catch_unreachable = match original_statement {
+        IRStatement::Enter(catch_dest~, ..) if catch_dest != 0 =>
+          match inference {
+            Some(result) =>
+              !result.block_is_reachable(block_for_ircode(cfg, catch_dest))
+            None => false
+          }
+        _ => false
+      }
+      let original_statement = if enter_catch_unreachable {
+        match original_statement {
+          IRStatement::Enter(scope~, ..) =>
+            if scope.is_some() {
+              IRStatement::Enter(catch_dest=0, scope~)
+            } else {
+              IRStatement::Nothing
+            }
+          other => other
+        }
+      } else {
+        original_statement
+      }
       let undefined_expr = match original_statement {
         IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
         IRStatement::Expr(expr) => Some(expr)
@@ -667,6 +706,115 @@ fn convert_join_slots(
   domsort_ircode(
     ci, statements, new_nodes, new_node_blocks, cfg, domtree, inference, inserted_unreachable_returns,
   )
+}
+
+///|
+/// 渲染推断后死语句中的 `Core.Const(:(...))`。这里的编号仍是原始
+/// CodeInfo 的 `%n` / slot `_n`，不是 domsort 后的 SSA 编号。
+fn dead_const_statement(statement : IRStatement) -> IRStatement {
+  IRStatement::Other(
+    IRValue::OpaqueValue(
+      ty="Core.Const",
+      text="Core.Const(:(" + dead_const_quoted_statement(statement) + "))",
+    ),
+  )
+}
+
+///|
+fn dead_const_quoted_statement(statement : IRStatement) -> String {
+  match statement {
+    IRStatement::Other(value) => dead_const_quoted_value(value)
+    IRStatement::Expr(expr) => dead_const_quoted_expr(expr)
+    IRStatement::Return(value) => {
+      let returned = match value {
+        Some(value) => dead_const_quoted_value(value)
+        None => "nothing"
+      }
+      "return " + returned
+    }
+    IRStatement::Goto(label~) => "goto %" + label.to_string()
+    IRStatement::GotoIfNot(cond~, dest~) =>
+      "gotoifnot " + dead_const_quoted_value(cond) + " %" + dest.to_string()
+    IRStatement::Enter(catch_dest~, scope~) => {
+      ignore(scope)
+      "enter #" + catch_dest.to_string()
+    }
+    IRStatement::Newvar(slot) => "newvar " + dead_const_slot(slot.id)
+    _ => "nothing"
+  }
+}
+
+///|
+fn dead_const_quoted_value(value : IRValue) -> String {
+  match value {
+    IRValue::Slot(slot) => dead_const_slot(slot.id)
+    IRValue::SSA(ssa) => "%" + ssa.id.to_string()
+    IRValue::Argument(id) => "%" + id.to_string()
+    IRValue::Global(global) => global.module_name + "." + global.name
+    IRValue::Symbol(name) => ":" + name
+    IRValue::Literal(literal) => dead_const_literal(literal)
+    IRValue::Expr(expr) => dead_const_quoted_expr(expr)
+    IRValue::Quote(inner) => "quote " + dead_const_quoted_value(inner)
+    IRValue::OpaqueValue(ty~, text~) => {
+      ignore(ty)
+      text
+    }
+    IRValue::Undef => "#undef"
+    _ => "nothing"
+  }
+}
+
+///|
+fn dead_const_quoted_expr(expr : IRExpr) -> String {
+  let args = expr.args.map(dead_const_quoted_value)
+  match expr.head {
+    "=" if args.length() >= 2 => args[0] + " = " + args[1]
+    "leave" | "pop_exception" =>
+      "$(Expr(:" +
+      expr.head +
+      ", " +
+      expr.args
+      .map(fn(arg) {
+        match arg {
+          IRValue::SSA(ssa) => ":(%" + ssa.id.to_string() + ")"
+          _ => dead_const_quoted_value(arg)
+        }
+      })
+      .join(", ") +
+      "))"
+    "call" if !args.is_empty() =>
+      "(" + args[0] + ")(" + args[1:].to_array().join(", ") + ")"
+    _ => {
+      let suffix = if args.is_empty() { "" } else { ", " + args.join(", ") }
+      "$(Expr(:" + expr.head + suffix + "))"
+    }
+  }
+}
+
+///|
+fn dead_const_slot(id : Int32) -> String {
+  "_" + id.to_string()
+}
+
+///|
+fn dead_const_literal(literal : IRLiteral) -> String {
+  match literal {
+    IRLiteral::Nothing => "nothing"
+    IRLiteral::Bool(value) => value.to_string()
+    IRLiteral::Int64(value) => value.to_string()
+    IRLiteral::Int32(value) => value.to_string()
+    IRLiteral::Int16(value) => value.to_string()
+    IRLiteral::Int8(value) => value.to_string()
+    IRLiteral::UInt64(value) => value.to_string()
+    IRLiteral::UInt32(value) => value.to_string()
+    IRLiteral::UInt16(value) => value.to_string()
+    IRLiteral::UInt8(value) => value.to_string()
+    IRLiteral::String(value) => julia_quote(value)
+    IRLiteral::Char(value) => value.to_string()
+    IRLiteral::Float64(value) => value.to_string()
+    IRLiteral::Float32(value) => value.to_string()
+    IRLiteral::Opaque(text~, ..) => text
+  }
 }
 
 ///|

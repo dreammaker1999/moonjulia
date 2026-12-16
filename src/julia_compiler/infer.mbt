@@ -429,7 +429,7 @@ fn infer_code_info_state(
         }
         if types_equal(stmt_type, IRType::Bottom) {
           if propagate_exception_input(
-              ci, cfg, b, slots, defined, exception_inputs, exception_input_defined,
+              ci, cfg, b, inst, slots, defined, exception_inputs, exception_input_defined,
             ) {
             changed = true
           }
@@ -596,12 +596,12 @@ fn propagate_exception_input(
   ci : CodeInfo,
   cfg : CFG,
   throw_block : Int32,
+  throw_inst : Int32,
   slots : Array[IRType],
   defined : Array[Bool],
   exception_inputs : Array[Array[IRType]?],
   exception_input_defined : Array[Array[Bool]?],
 ) -> Bool {
-  let throw_inst = cfg.blocks[throw_block - 1].range.last
   let mut innermost_enter = 0
   let mut innermost_catch = 0
   for inst in 1..<=ci.code.length() {
@@ -818,7 +818,7 @@ fn infer_expr(
       }
       ty
     }
-    "call" if expr.args.length() >= 2 => {
+    "call" if expr.args.length() >= 1 => {
       for arg in expr.args {
         ignore(
           infer_value(
