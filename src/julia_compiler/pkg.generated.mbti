@@ -162,6 +162,7 @@ pub(all) enum IRStatement {
   Enter(catch_dest~ : Int32, scope~ : IRValue?)
   Newvar(SlotNumber)
   Phi(edges~ : Array[Int32], values~ : Array[IRValue])
+  Pi(value~ : IRValue, refinement~ : String)
   Nothing
   Other(IRValue)
 }
@@ -237,6 +238,8 @@ pub struct MethodEnvironment {
 }
 pub fn MethodEnvironment::new() -> Self
 pub fn MethodEnvironment::register(Self, String, CodeInfo) -> Unit
+
+type PhiPlacement
 
 pub(all) struct SSAUseDef {
   uses : Array[Array[Int32]]

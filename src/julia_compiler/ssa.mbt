@@ -54,6 +54,7 @@ fn collect_statement_ssa_uses(
       for value in values {
         collect_value_ssa_uses(value, inst, uses)
       }
+    IRStatement::Pi(value~, ..) => collect_value_ssa_uses(value, inst, uses)
     IRStatement::Enter(scope=None, ..)
     | IRStatement::Goto(..)
     | IRStatement::Newvar(_)

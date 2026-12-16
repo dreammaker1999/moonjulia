@@ -129,6 +129,14 @@ function fmt_value(io, x)
         print(io, "return(")
         isdefined(x, :val) ? fmt_value(io, x.val) : print(io, "undef")
         print(io, ')')
+    elseif x isa Core.PiNode
+        print(io, "PiNode(")
+        fmt_value(io, x.val)
+        if x.typ isa Core.Const
+            print(io, ",Const(", x.typ.val, "))")
+        else
+            print(io, ",Type(", x.typ, "))")
+        end
     elseif x isa Core.GotoNode
         print(io, "goto ", x.label)
     elseif x isa Core.GotoIfNot

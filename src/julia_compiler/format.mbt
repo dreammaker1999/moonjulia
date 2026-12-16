@@ -152,6 +152,13 @@ fn format_statement(out : StringBuilder, statement : IRStatement) -> Unit {
       }
       out.write_string("])")
     }
+    IRStatement::Pi(value~, refinement~) => {
+      out.write_string("PiNode(")
+      format_value(out, value)
+      out.write_char(',')
+      out.write_string(refinement)
+      out.write_char(')')
+    }
     IRStatement::Nothing => out.write_string("Literal(Nothing)")
     IRStatement::Other(value) => format_value(out, value)
   }

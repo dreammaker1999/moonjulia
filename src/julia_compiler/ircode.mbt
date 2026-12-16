@@ -46,7 +46,10 @@ pub fn slot_to_ssa_supported(ci : CodeInfo, cfg : CFG) -> Bool {
 pub fn convert_slot_to_ssa(ci : CodeInfo, cfg : CFG) -> IRCode? {
   if cfg.blocks.is_empty() ||
     ci.nargs < 1 ||
-    ci.code.any(fn(statement) { statement is IRStatement::Enter(..) }) {
+    ci.code.any(fn(statement) { statement is IRStatement::Enter(..) }) ||
+    ci.code.any(statement_uses_iterate) {
+    // `for` 循环需要 iterate 的返回类型才能生成 Tuple PiNode；
+    // 在把推断类型接入 IRCode 前明确标记为不支持。
     return None
   }
   let has_join = cfg.blocks.any(fn(block) {
@@ -107,17 +110,20 @@ pub fn convert_slot_to_ssa(ci : CodeInfo, cfg : CFG) -> IRCode? {
 }
 
 ///|
-/// 无环 CFG 的 join 提升。每个块保存自己的出口 slot 状态；汇合时仅对
-/// live-in 且到达值不同的 slot 插入 PhiNode。循环回边不在此版本支持。
+struct PhiPlacement {
+  block : Int32
+  slot : Int32
+  node_index : Int32
+  edges : Array[Int32]
+  values : Array[IRValue]
+  ready : Array[Bool]
+}
+
+///|
+/// CFG join/loop-header 的 slot 提升。φ 放入 IRCode.new_nodes；
+/// 回边到达时补填对应边。当前要求结构化可归约循环。
 fn convert_join_slots(ci : CodeInfo, cfg : CFG) -> IRCode? {
   let nblocks = cfg.blocks.length()
-  for b in 2..<=nblocks {
-    for pred in cfg.blocks[b - 1].preds {
-      if pred >= b {
-        return None
-      }
-    }
-  }
   let liveness = compute_slot_liveness(ci, cfg)
   let slot_count = ci.slotnames.length()
   let entry = Array::make(slot_count + 1, None)
@@ -131,6 +137,7 @@ fn convert_join_slots(ci : CodeInfo, cfg : CFG) -> IRCode? {
   let statements : Array[IRStatement] = []
   let new_nodes : Array[IRStatement] = []
   let original_count = ci.code.length()
+  let placements : Array[PhiPlacement] = []
   for b in 1..<=nblocks {
     let block = cfg.blocks[b - 1]
     let preds = block.preds.filter(fn(p) { p > 0 })
@@ -144,17 +151,27 @@ fn convert_join_slots(ci : CodeInfo, cfg : CFG) -> IRCode? {
         None => return None
       }
     }
+    let header_definitions = block_definitions(ci, cfg, b)
     let phi_slots : Array[Int32] = []
+    let has_back_edge = preds.any(fn(p) { p >= b })
     if preds.length() > 1 {
       for slot in liveness.live_in[b - 1] {
-        let mut differs = false
-        for pred in preds {
-          match exits[pred] {
-            Some(other) =>
-              if !optional_value_same(state[slot], other[slot]) {
-                differs = true
-              }
-            None => return None
+        // 回边不会改变的 slot 不需要 loop-header φ。
+        if has_back_edge &&
+          !header_definitions.contains(slot) &&
+          !loop_body_defines_slot(ci, cfg, b, slot) {
+          continue
+        }
+        let mut differs = has_back_edge
+        if !differs {
+          for pred in preds {
+            match exits[pred] {
+              Some(other) =>
+                if !optional_value_same(state[slot], other[slot]) {
+                  differs = true
+                }
+              None => return None
+            }
           }
         }
         if differs {
@@ -163,24 +180,60 @@ fn convert_join_slots(ci : CodeInfo, cfg : CFG) -> IRCode? {
       }
       phi_slots.sort()
       for slot in phi_slots {
-        let edges : Array[Int32] = []
-        let values : Array[IRValue] = []
-        for pred in preds {
-          match exits[pred] {
-            Some(other) =>
-              match other[slot] {
-                Some(value) => {
-                  edges.push(pred)
-                  values.push(value)
+        let phi_id = original_count + new_nodes.length() + 1
+        let edges = preds.copy()
+        let values : Array[IRValue] = Array::make(
+          preds.length(),
+          IRValue::Undef,
+        )
+        let ready : Array[Bool] = Array::make(preds.length(), false)
+        for i, pred in preds {
+          if pred < b {
+            match exits[pred] {
+              Some(other) =>
+                match other[slot] {
+                  Some(value) => {
+                    values[i] = value
+                    ready[i] = true
+                  }
+                  None => return None
                 }
-                None => return None
-              }
-            None => return None
+              None => return None
+            }
           }
         }
-        let phi_id = original_count + new_nodes.length() + 1
         state[slot] = Some(IRValue::SSA({ id: phi_id, }))
-        new_nodes.push(IRStatement::Phi(edges~, values~))
+        placements.push({
+          block: b,
+          slot,
+          node_index: new_nodes.length(),
+          edges,
+          values,
+          ready,
+        })
+        new_nodes.push(
+          IRStatement::Phi(edges=edges.copy(), values=values.copy()),
+        )
+      }
+    }
+    let pinned_slots : Array[(Int32, IRValue)] = []
+    for slot in liveness.live_in[b - 1] {
+      if header_definitions.contains(slot) || phi_slots.contains(slot) {
+        continue
+      }
+      match state[slot] {
+        Some(IRValue::SSA(ssa)) =>
+          match refinement_for_ssa(ci, new_nodes, ssa.id) {
+            Some(text) => {
+              let pi_id = original_count + new_nodes.length() + 1
+              let original = IRValue::SSA({ id: ssa.id, })
+              new_nodes.push(IRStatement::Pi(value=original, refinement=text))
+              state[slot] = Some(IRValue::SSA({ id: pi_id, }))
+              pinned_slots.push((slot, original))
+            }
+            None => ()
+          }
+        _ => ()
       }
     }
     for inst in block.range.first..<=block.range.last {
@@ -229,9 +282,215 @@ fn convert_join_slots(ci : CodeInfo, cfg : CFG) -> IRCode? {
           }
       }
     }
+    for (slot, original) in pinned_slots {
+      // PiNode 只在当前块内有效；跨块传播仍使用原定义。
+      state[slot] = Some(original)
+    }
+    for successor in block.succs {
+      if successor <= b {
+        fill_back_edge_phis(placements, new_nodes, b, successor, state)
+      }
+    }
     exits[b] = Some(state)
   }
   Some({ statements, new_nodes, types: [], arg_count: ci.nargs, })
+}
+
+///|
+fn statement_uses_iterate(statement : IRStatement) -> Bool {
+  match statement {
+    IRStatement::Other(value) => value_uses_iterate(value)
+    IRStatement::Expr(expr) => expr_uses_iterate(expr)
+    _ => false
+  }
+}
+
+///|
+fn expr_uses_iterate(expr : IRExpr) -> Bool {
+  if !expr.args.is_empty() &&
+    callee_name(expr.args[0], []).unwrap_or("") == "iterate" {
+    return true
+  }
+  expr.args.any(value_uses_iterate)
+}
+
+///|
+fn value_uses_iterate(value : IRValue) -> Bool {
+  match value {
+    IRValue::Expr(expr) => expr_uses_iterate(expr)
+    _ => false
+  }
+}
+
+///|
+fn refinement_for_ssa(
+  ci : CodeInfo,
+  new_nodes : Array[IRStatement],
+  ssa_id : Int32,
+) -> String? {
+  if ssa_id > ci.code.length() {
+    let node_index = ssa_id - ci.code.length() - 1
+    if node_index >= 0 && node_index < new_nodes.length() {
+      match new_nodes[node_index] {
+        IRStatement::Phi(values~, ..) => {
+          let types : Array[String] = []
+          for value in values {
+            let ty = match value {
+              IRValue::SSA(inner) => refinement_for_ssa(ci, new_nodes, inner.id)
+              IRValue::Literal(literal) =>
+                Some("Type(" + ir_type_name(literal_type(literal)) + ")")
+              _ => None
+            }
+            match ty {
+              Some(text) if text.has_prefix("Type(Tuple{") =>
+                if !types.contains(text) {
+                  types.push(text)
+                }
+              _ => ()
+            }
+          }
+          if types.length() == 1 {
+            return Some(types[0].to_string())
+          }
+        }
+        _ => ()
+      }
+    }
+    return None
+  }
+  match original_ssa_rhs(ci, ssa_id) {
+    Some(IRValue::Literal(IRLiteral::Int64(value))) =>
+      Some("Const(" + value.to_string() + ")")
+    Some(IRValue::Expr(expr)) if expr.head == "call" && expr.args.length() >= 2 =>
+      match callee_name(expr.args[0], []) {
+        Some("tuple") => {
+          let parts : Array[String] = []
+          for arg in expr.args[1:] {
+            match arg {
+              IRValue::Literal(literal) =>
+                parts.push(ir_type_name(literal_type(literal)))
+              IRValue::Slot(slot) =>
+                if slot.id >= 2 {
+                  // 参数具体类型由推断环境提供；未知时不生成 refinement。
+                  return None
+                }
+              _ => return None
+            }
+          }
+          Some("Type(Tuple{" + parts.join(", ") + "})")
+        }
+        _ => None
+      }
+    _ => None
+  }
+}
+
+///|
+fn original_ssa_rhs(ci : CodeInfo, ssa_id : Int32) -> IRValue? {
+  if ssa_id < 1 || ssa_id > ci.code.length() {
+    return None
+  }
+  let value = match ci.code[ssa_id - 1] {
+    IRStatement::Other(value) => Some(value)
+    IRStatement::Expr(expr) => Some(IRValue::Expr(expr))
+    _ => None
+  }
+  match value {
+    Some(IRValue::Expr(expr)) if expr.head == "=" && expr.args.length() >= 2 =>
+      Some(expr.args[1])
+    other => other
+  }
+}
+
+///|
+fn block_definitions(ci : CodeInfo, cfg : CFG, b : Int32) -> Set[Int32] {
+  let result : Set[Int32] = Set::new()
+  if b < 1 || b > cfg.blocks.length() {
+    return result
+  }
+  let range = cfg.blocks[b - 1].range
+  for inst in range.first..<=range.last {
+    if inst < 1 || inst > ci.code.length() {
+      continue
+    }
+    let expr = match ci.code[inst - 1] {
+      IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
+      IRStatement::Expr(expr) => Some(expr)
+      _ => None
+    }
+    match expr {
+      Some(expr) if expr.head == "=" && expr.args.length() >= 2 =>
+        match expr.args[0] {
+          IRValue::Slot(slot) => result.add(slot.id)
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
+fn loop_body_defines_slot(
+  ci : CodeInfo,
+  cfg : CFG,
+  header : Int32,
+  slot : Int32,
+) -> Bool {
+  let back_preds = cfg.blocks[header - 1].preds.filter(fn(p) { p >= header })
+  if back_preds.length() != 1 || back_preds[0] < header {
+    return true
+  }
+  // 沿唯一回边向前收集循环体；当前结构化循环没有额外汇合回边。
+  let blocks = [back_preds[0]]
+  let mut index = 0
+  while index < blocks.length() {
+    let b = blocks[index]
+    index += 1
+    if b == header || b < 1 || b > cfg.blocks.length() {
+      continue
+    }
+    if block_definitions(ci, cfg, b).contains(slot) {
+      return true
+    }
+    for pred in cfg.blocks[b - 1].preds {
+      if pred > 0 && pred != header && !blocks.contains(pred) {
+        blocks.push(pred)
+      }
+    }
+  }
+  false
+}
+
+///|
+fn fill_back_edge_phis(
+  placements : Array[PhiPlacement],
+  new_nodes : Array[IRStatement],
+  from_block : Int32,
+  header : Int32,
+  state : Array[IRValue?],
+) -> Unit {
+  for phi in placements {
+    if phi.block != header {
+      continue
+    }
+    for i, pred in phi.edges {
+      if pred != from_block || phi.ready[i] {
+        continue
+      }
+      match state[phi.slot] {
+        Some(value) => {
+          phi.values[i] = value
+          phi.ready[i] = true
+          new_nodes[phi.node_index] = IRStatement::Phi(
+            edges=phi.edges.copy(),
+            values=phi.values.copy(),
+          )
+        }
+        None => ()
+      }
+    }
+  }
 }
 
 ///|

@@ -91,6 +91,59 @@ test "slot2ssa places phi nodes in new nodes at acyclic joins" {
 }
 
 ///|
+test "slot2ssa fills loop header phis from back edges" {
+  let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "x", "s"]
+  ci.nargs = 2
+  ci.code = [
+    test_assign(3, IRValue::Literal(IRLiteral::Int64(0))),
+    IRStatement::GotoIfNot(cond=IRValue::Slot({ id: 2, }), dest=6),
+    test_assign(
+      3,
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [
+          global_ref("+"),
+          IRValue::Slot({ id: 3, }),
+          IRValue::Slot({ id: 2, }),
+        ],
+      }),
+    ),
+    test_assign(
+      2,
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [
+          global_ref("-"),
+          IRValue::Slot({ id: 2, }),
+          IRValue::Literal(IRLiteral::Int64(1)),
+        ],
+      }),
+    ),
+    IRStatement::Goto(label=2),
+    IRStatement::Return(Some(IRValue::Slot({ id: 3, }))),
+  ]
+  ci.ssavaluetypes = 6
+  let ir = convert_slot_to_ssa(ci, compute_cfg(ci)).unwrap()
+  assert_true(ir.new_nodes.length() >= 2)
+  let mut saw_s = false
+  let mut saw_x = false
+  for node in ir.new_nodes {
+    match node {
+      IRStatement::Phi(edges~, values~) => {
+        assert_eq(edges.length(), 2)
+        assert_eq(values.length(), 2)
+        saw_s = saw_s || values[1] is IRValue::SSA({ id: 3, })
+        saw_x = saw_x || values[1] is IRValue::SSA({ id: 4, })
+      }
+      _ => ()
+    }
+  }
+  assert_true(saw_s)
+  assert_true(saw_x)
+}
+
+///|
 test "unreachable predecessors do not remove entry domination at joins" {
   let ci = CodeInfo::new("Main")
   ci.code = [

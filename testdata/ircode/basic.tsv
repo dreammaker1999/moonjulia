@@ -10,3 +10,8 @@ ircode_cfg	9	-		ZWFybHlyZXR1cm4=		Zih4OjpJbnQ2NCk9eD4wID8geCA6IC14		1
 ircode_cfg	10	-		aWZyZXR1cm5z		Zih4OjpCb29sLHk6OkludDY0KT14ID8geSsxIDogeS0x		1		
 ircode_cfg	11	-		YnJhbmNobG9jYWw=		Zih4OjpCb29sLHk6OkludDY0KT0oaWYgeDsgcmV0dXJuIHkrMTsgZW5kOyB5LTEp		1		
 ircode_cfg	12	-		am9pbg==		Zih4OjpCb29sLHk6OkludDY0KT0oej0wOyBpZiB4OyB6PXkrMTsgZWxzZTsgej15LTE7IGVuZDsgeik=		1		
+ircode_loop	13	-		d2hpbGUtc2ltcGxl		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyB4LT0xOyBlbmQ7IHMp		1		Int64
+ircode_loop	14	-		d2hpbGUtYWNjdW0=		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyBzPXMreDsgeC09MTsgZW5kOyBzKQ==		1		Int64
+ircode_control	15	-		Zm9yLXN1bQ==		ZihuOjpJbnQ2NCk9KHM9MDsgZm9yIGk9MTpuOyBzKz1pOyBlbmQ7IHMp		1		Int64
+ircode_control	16	-		d2hpbGUtYnJlYWs=		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyB4LT0xOyBpZiB4PT0yOyBicmVhazsgZW5kOyBzKz0xOyBlbmQ7IHMp		1		Int64
+ircode_control	17	-		bmVzdGVkLWlm		Zih4OjpCb29sLHk6OkJvb2wsejo6SW50NjQpPShyPTA7IGlmIHg7IGlmIHk7IHI9MTsgZWxzZTsgcj0yOyBlbmQ7IGVsc2U7IHI9MzsgZW5kOyByKQ==		1		Bool,Bool,Int64
