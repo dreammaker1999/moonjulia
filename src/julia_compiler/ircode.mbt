@@ -6,6 +6,10 @@ pub(all) struct IRCode {
   new_nodes : Array[IRStatement]
   types : Array[IRType]
   arg_count : Int32
+  /// domsort 后最终基本块的 1-based 指令范围（不含关键边空槽）。
+  block_ranges : Array[StmtRange]
+  /// domsort 后逻辑块号到真实 LLVM/IR 块号的映射；0 表示未调度。
+  block_map : Array[Int32]
 }
 
 ///|
@@ -66,7 +70,7 @@ pub fn convert_slot_to_ssa_with_inference(
       block.preds.any(fn(p) { p > 0 }) &&
       block.preds.filter(fn(p) { p > 0 }).length() > 1
     })
-  if has_join {
+  if has_join || cfg.blocks.length() > 1 {
     return convert_join_slots(ci, cfg, inference)
   }
   if !slot_to_ssa_supported(ci, cfg) {
@@ -116,7 +120,14 @@ pub fn convert_slot_to_ssa_with_inference(
         }
     }
   }
-  Some({ statements, new_nodes: [], types: [], arg_count: ci.nargs, })
+  Some({
+    statements,
+    new_nodes: [],
+    types: [],
+    arg_count: ci.nargs,
+    block_ranges: [],
+    block_map: [],
+  })
 }
 
 ///|
@@ -1213,7 +1224,14 @@ fn domsort_ircode(
 ) -> IRCode? {
   let nblocks = cfg.blocks.length()
   if nblocks <= 1 {
-    return Some({ statements, new_nodes, types: [], arg_count: ci.nargs, })
+    return Some({
+      statements,
+      new_nodes,
+      types: [],
+      arg_count: ci.nargs,
+      block_ranges: [{ first: 1, last: statements.length().to_int(), }],
+      block_map: [0, 1],
+    })
   }
   let result_order : Array[Int32] = []
   let bb_rename = Array::make(nblocks + 1, -1)
@@ -1293,6 +1311,8 @@ fn domsort_ircode(
     inst_rename[original_count + i + 1] = nstmts + i + 1
   }
   let result = Array::make(nstmts, IRStatement::Nothing)
+  let final_ranges : Array[StmtRange] = []
+  let final_block_map = Array::make(result_order.length() + 1, 0)
   let mut bb_start_off = 0
   for new_bb_index, bb in result_order {
     let new_bb = new_bb_index + 1
@@ -1300,6 +1320,7 @@ fn domsort_ircode(
       bb_start_off += 1
       continue
     }
+    final_block_map[new_bb] = final_ranges.length() + 1
     let old_range = cfg.blocks[bb - 1].range
     let mut old_length = old_range.last - old_range.first + 1
     let inst_first = bb_start_off + 1
@@ -1377,6 +1398,7 @@ fn domsort_ircode(
           old_length += 1
         }
     }
+    final_ranges.push({ first: inst_first, last: inst_first + old_length - 1, })
     bb_start_off += old_length
   }
   for i, statement in result {
@@ -1408,7 +1430,14 @@ fn domsort_ircode(
       other => renumber_ircode_statement(other, inst_rename)
     }
   }
-  Some({ statements: result, new_nodes, types: [], arg_count: ci.nargs, })
+  Some({
+    statements: result,
+    new_nodes,
+    types: [],
+    arg_count: ci.nargs,
+    block_ranges: final_ranges,
+    block_map: final_block_map,
+  })
 }
 
 ///|

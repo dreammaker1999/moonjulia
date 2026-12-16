@@ -191,6 +191,94 @@ fn format_lowered_ircode(
 }
 
 ///|
+fn lower_child_ircode(
+  child : @julia_lowering.LinearIR,
+  argument_types : Array[@julia_compiler.IRType],
+) -> @julia_compiler.IRCode? {
+  let ci = @julia_compiler.code_info_from_linear(child)
+  let cfg = @julia_compiler.compute_cfg(ci)
+  let inference = @julia_compiler.infer_code_info_with_arguments(
+    ci, cfg, argument_types,
+  )
+  @julia_compiler.convert_slot_to_ssa_with_inference(ci, cfg, Some(inference))
+}
+
+///|
+fn format_lowered_llvm(
+  ir : @julia_lowering.LinearIR,
+  argument_types : Array[@julia_compiler.IRType],
+  case_id : String,
+) -> String {
+  let children = collect_codeinfo_irs(ir)
+  if children.is_empty() {
+    return "LLVM_ERROR: no method CodeInfo"
+  }
+  let mut out = ""
+  for index, child in children {
+    match lower_child_ircode(child, argument_types) {
+      Some(ircode) =>
+        match
+          @julia_compiler.ircode_to_llvm(
+            ircode,
+            function_name="julia_case_\{case_id}_\{index + 1}",
+          ) {
+          Ok(llvm) => out += llvm
+          Err(message) => return "LLVM_ERROR: " + message
+        }
+      None => return "LLVM_ERROR: unsupported IRCode construction"
+    }
+  }
+  out
+}
+
+///|
+fn compile_source_file_llvm(
+  source : String,
+  filename : String,
+  version : (Int32, Int32),
+) -> Result[String, String] {
+  match @julia_lowering.parse_source_value(source, filename~, version~) {
+    None => Err("parse failed")
+    Some(value) => {
+      let statement = last_source_expr(value)
+      let diags = @julia_lowering.validate_lowering(statement)
+      if !diags.is_empty() {
+        return Err(diags[0].message())
+      }
+      let lowered = @julia_lowering.lower_expr_with_source_info(
+        statement,
+        source,
+        filename~,
+        flisp_compat=false,
+      )
+      let children = collect_codeinfo_irs(lowered)
+      if children.is_empty() {
+        return Err(
+          "no method CodeInfo; compile-file currently expects a function definition",
+        )
+      }
+      let argument_types : Array[@julia_compiler.IRType] = []
+      let mut out = ""
+      for index, child in children {
+        match lower_child_ircode(child, argument_types) {
+          Some(ircode) =>
+            match
+              @julia_compiler.ircode_to_llvm(
+                ircode,
+                function_name="julia_\{index + 1}",
+              ) {
+              Ok(llvm) => out += llvm
+              Err(message) => return Err(message)
+            }
+          None => return Err("unsupported IRCode construction")
+        }
+      }
+      Ok(out)
+    }
+  }
+}
+
+///|
 fn register_method_codeinfos(
   tree : @julia_lowering.SyntaxTree,
   environment : @julia_compiler.MethodEnvironment,
@@ -315,6 +403,8 @@ fn main {
       args[i] == "codeinfo-ir" ||
       args[i] == "infer-ir" ||
       args[i] == "ircode-ir" ||
+      args[i] == "llvm-ir" ||
+      args[i] == "compile-file" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
       args[i] == "bench" ||
@@ -513,7 +603,7 @@ fn main {
         let source = stream.text_bytes()
         println(@jl.syntax_node_to_expr(tree, source).to_json())
       }
-    "lower-ir" | "codeinfo-ir" | "infer-ir" | "ircode-ir" => {
+    "lower-ir" | "codeinfo-ir" | "infer-ir" | "ircode-ir" | "llvm-ir" => {
       let verify_codeinfo = args.any(fn(arg) { arg == "--verify" })
       let dominance_codeinfo = args.any(fn(arg) { arg == "--dominance" })
       // Batch lowering baseline: one recorded TSV case per line (see
@@ -590,7 +680,11 @@ fn main {
               }
             }
             let argument_types : Array[@julia_compiler.IRType] = []
-            if (command == "infer-ir" || command == "ircode-ir") &&
+            if (
+                command == "infer-ir" ||
+                command == "ircode-ir" ||
+                command == "llvm-ir"
+              ) &&
               fields.length() > 10 {
               if !fields[10].trim().is_empty() {
                 for name in fields[10].split(",").to_array() {
@@ -650,6 +744,12 @@ fn main {
                 format_lowered_inference(lowered, argument_types, environment)
               } else if command == "ircode-ir" {
                 format_lowered_ircode(lowered, argument_types)
+              } else if command == "llvm-ir" {
+                format_lowered_llvm(
+                  lowered,
+                  argument_types,
+                  fields[1].to_string(),
+                )
               } else {
                 @julia_lowering.print_ir(
                   lowered,
@@ -688,6 +788,20 @@ fn main {
             }
             println(@base64.encode(@utf8.encode(rendered)))
           }
+        }
+      }
+    }
+    "compile-file" => {
+      let emit_llvm = args.any(fn(arg) { arg == "--emit=llvm" || arg == "llvm" })
+      if !emit_llvm {
+        eprintln("usage: julia_syntax compile-file --emit=llvm <file.jl>")
+        return
+      }
+      match compile_source_file_llvm(text, path, version) {
+        Ok(llvm) => println(llvm)
+        Err(message) => {
+          eprintln(message)
+          @env.exit(1)
         }
       }
     }
