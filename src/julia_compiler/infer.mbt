@@ -32,6 +32,7 @@ pub(all) enum IRType {
   /// 未完全初始化的 tuple 部分结构；返回类型使用 Tuple 上界。
   PartialTuple(Array[IRType])
   Vector(IRType)
+  UnitRange(IRType)
 }
 
 ///|
@@ -42,7 +43,7 @@ pub fn IRType::join(a : IRType, b : IRType) -> IRType {
     (IRType::Any, _) | (_, IRType::Any) => IRType::Any
     (a, b) if types_equal(a, b) => a
     (IRType::Const(_, an), IRType::Const(_, bn)) if an == bn =>
-      IRType::Named(an)
+      ir_type_from_name(an)
     (IRType::Const(_, name), other) | (other, IRType::Const(_, name)) =>
       ir_type_from_name(name).join(other)
     (IRType::Union(parts), other) | (other, IRType::Union(parts)) => {
@@ -103,6 +104,7 @@ fn types_equal(a : IRType, b : IRType) -> Bool {
       a.length() == b.length() &&
       a.iter().zip(b.iter()).all(fn(pair) { types_equal(pair.0, pair.1) })
     (IRType::Vector(a), IRType::Vector(b)) => types_equal(a, b)
+    (IRType::UnitRange(a), IRType::UnitRange(b)) => types_equal(a, b)
     (IRType::PartialTuple(a), IRType::PartialTuple(b)) =>
       a.length() == b.length() &&
       a.iter().zip(b.iter()).all(fn(pair) { types_equal(pair.0, pair.1) })
@@ -114,6 +116,10 @@ fn types_equal(a : IRType, b : IRType) -> Bool {
 pub(all) struct InferenceResult {
   ssa_types : Array[IRType]
   slot_types : Array[IRType]
+  /// `record_slot_assign!` 之后的 slot 存储类型，对应 `sv.slottypes`。
+  storage_types : Array[IRType]
+  /// 每个基本块入口经条件边 refine 后的 `bbstate.vartable`。
+  block_inputs : Array[Array[IRType]?]
   return_type : IRType
   iterations : Int32
 }
@@ -133,6 +139,33 @@ pub fn InferenceResult::slot_type(self : InferenceResult, id : Int32) -> IRType 
     IRType::Any
   } else {
     self.slot_types[id]
+  }
+}
+
+///|
+pub fn InferenceResult::storage_type(
+  self : InferenceResult,
+  id : Int32,
+) -> IRType {
+  if id < 1 || id >= self.storage_types.length() {
+    IRType::Any
+  } else {
+    self.storage_types[id]
+  }
+}
+
+///|
+pub fn InferenceResult::block_input_type(
+  self : InferenceResult,
+  block : Int32,
+  slot : Int32,
+) -> IRType? {
+  if block < 1 || block >= self.block_inputs.length() {
+    return None
+  }
+  match self.block_inputs[block] {
+    Some(slots) if slot >= 1 && slot < slots.length() => Some(slots[slot])
+    _ => None
   }
 }
 
@@ -318,8 +351,55 @@ fn infer_code_info_state(
       returned_types.push(return_types[inst])
     }
   }
+  // `record_slot_assign!` 从参数类型开始，并只汇合可达赋值表达式的
+  // widenconst；它不是所有路径结束时的常量状态合并。
+  let storage_types = entry_slots.copy()
+  for inst in 1..<=ci.code.length() {
+    if !statement_was_reached(cfg, block_outputs, inst) {
+      continue
+    }
+    let expr = match ci.code[inst - 1] {
+      IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
+      IRStatement::Expr(expr) => Some(expr)
+      _ => None
+    }
+    match expr {
+      Some(expr) if expr.head == "=" && expr.args.length() >= 2 =>
+        match expr.args[0] {
+          IRValue::Slot(slot) if slot.id >= 1 &&
+            slot.id < storage_types.length() => {
+            let assigned = widen_const(ssa_types[inst])
+            if !types_equal(assigned, IRType::Bottom) {
+              storage_types[slot.id] = storage_types[slot.id].join(assigned)
+            }
+          }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
   let return_type = union_type(returned_types)
-  { ssa_types, slot_types: final_slots, return_type, iterations, }
+  {
+    ssa_types,
+    slot_types: final_slots,
+    storage_types,
+    block_inputs,
+    return_type,
+    iterations,
+  }
+}
+
+///|
+fn statement_was_reached(
+  cfg : CFG,
+  block_outputs : Array[Array[IRType]?],
+  inst : Int32,
+) -> Bool {
+  if inst < 1 || inst > cfg.inst_blocks.length() {
+    return false
+  }
+  let b = cfg.inst_blocks[inst - 1]
+  b >= 1 && b < block_outputs.length() && block_outputs[b] is Some(_)
 }
 
 ///|
@@ -527,6 +607,16 @@ fn infer_expr(
         }
         Some("getindex") if argument_types.length() >= 2 =>
           index_type(argument_types[0], argument_types[1])
+        Some(":") if argument_types.length() >= 2 =>
+          IRType::UnitRange(argument_types[1])
+        Some("iterate") if argument_types.length() >= 1 =>
+          match argument_types[0] {
+            IRType::UnitRange(element) =>
+              IRType::Union([IRType::Nothing, IRType::Tuple([element, element])])
+            _ => IRType::Any
+          }
+        Some("getfield") if argument_types.length() >= 2 =>
+          field_type(argument_types[0], expr.args[2])
         Some(name) =>
           infer_user_call(
             name, argument_types, environment, return_cache, call_stack,
@@ -551,7 +641,7 @@ fn infer_expr(
 ///|
 fn callee_name(callee : IRValue, ssa_types : Array[IRType]) -> String? {
   fn normalize(name : String) -> String {
-    if name.has_prefix(":") {
+    if name.length() > 1 && name.has_prefix(":") {
       name[1:].to_string()
     } else {
       name
@@ -614,6 +704,23 @@ fn infer_user_call(
   ignore(call_stack.pop())
   summary.val = result.return_type()
   result.return_type()
+}
+
+///|
+fn field_type(container : IRType, field : IRValue) -> IRType {
+  match container {
+    IRType::Tuple(parts) | IRType::PartialTuple(parts) =>
+      match field {
+        IRValue::Literal(IRLiteral::Int64(index)) =>
+          if index >= 1 && index <= parts.length().to_int64() {
+            widen_const(parts[index.to_int() - 1])
+          } else {
+            IRType::Any
+          }
+        _ => IRType::Any
+      }
+    _ => IRType::Any
+  }
 }
 
 ///|
@@ -753,6 +860,8 @@ pub fn ir_type_name(ty : IRType) -> String {
       parts.map(widen_const).map(ir_type_name).join(", ") +
       "})"
     IRType::Vector(element) => "Vector{" + ir_type_name(element) + "}"
+    IRType::UnitRange(element) =>
+      "Core.PartialStruct(UnitRange{" + ir_type_name(element) + "})"
   }
 }
 
@@ -882,18 +991,42 @@ fn refine_condition_slots(
   inst : Int32,
   condition : Bool,
 ) -> Unit {
-  let condition_value = match value {
-    IRValue::SSA(ssa) if ssa.id >= 1 && ssa.id <= ci.code.length() =>
-      match statement_value(ci.code[ssa.id - 1]) {
-        Some(inner) => inner
-        None => value
-      }
-    _ => value
-  }
+  let condition_value = unwrap_condition_ssa(value, ci, inst)
   match condition_value {
-    IRValue::Expr(expr) if expr.head == "call" && expr.args.length() >= 3 =>
+    IRValue::Expr(expr) if expr.head == "call" && expr.args.length() >= 2 =>
       match callee_name(expr.args[0], ssa_types) {
-        Some("isa") if condition =>
+        Some("!") | Some("not_int") if expr.args.length() >= 2 =>
+          refine_condition_slots(
+            expr.args[1],
+            slots,
+            ssa_types,
+            ci,
+            inst,
+            !condition,
+          )
+        Some("===") if expr.args.length() >= 3 => {
+          let pair = if is_nothing_value(expr.args[2]) {
+            Some(expr.args[1])
+          } else if is_nothing_value(expr.args[1]) {
+            Some(expr.args[2])
+          } else {
+            None
+          }
+          match pair {
+            Some(tested) =>
+              match unassigned_slot(tested, ci, inst) {
+                Some(slot) if slot >= 1 && slot < slots.length() =>
+                  if condition {
+                    slots[slot] = narrow_type(slots[slot], IRType::Nothing)
+                  } else {
+                    slots[slot] = without_nothing(slots[slot])
+                  }
+                _ => ()
+              }
+            None => ()
+          }
+        }
+        Some("isa") if condition && expr.args.length() >= 3 =>
           match unassigned_slot(expr.args[1], ci, inst) {
             Some(slot) =>
               match type_ref_with_types(expr.args[2], ssa_types) {
@@ -906,6 +1039,53 @@ fn refine_condition_slots(
         _ => ()
       }
     _ => ()
+  }
+}
+
+///|
+fn unwrap_condition_ssa(
+  value : IRValue,
+  ci : CodeInfo,
+  inst : Int32,
+) -> IRValue {
+  match value {
+    IRValue::SSA(ssa) if ssa.id >= 1 &&
+      ssa.id < inst &&
+      ssa.id <= ci.code.length() =>
+      match statement_value(ci.code[ssa.id - 1]) {
+        Some(inner) => unwrap_condition_ssa(inner, ci, ssa.id)
+        None => value
+      }
+    _ => value
+  }
+}
+
+///|
+fn is_nothing_value(value : IRValue) -> Bool {
+  match value {
+    IRValue::Literal(IRLiteral::Nothing) => true
+    IRValue::Global(global) => global.name == "nothing"
+    _ => false
+  }
+}
+
+///|
+fn without_nothing(ty : IRType) -> IRType {
+  match ty {
+    IRType::Nothing => IRType::Bottom
+    IRType::Union(parts) => {
+      let remaining = parts.filter(fn(part) {
+        !types_equal(widen_const(part), IRType::Nothing)
+      })
+      if remaining.is_empty() {
+        IRType::Bottom
+      } else if remaining.length() == 1 {
+        remaining[0]
+      } else {
+        IRType::Union(remaining)
+      }
+    }
+    other => other
   }
 }
 
@@ -944,6 +1124,8 @@ fn unassigned_slot(value : IRValue, ci : CodeInfo, inst : Int32) -> Int32? {
             IRValue::Slot(slot) => Some(slot.id)
             _ => None
           }
+        // 例如 `%5 = Slot(iter)` 后用 `%5 === nothing` 做条件判断。
+        Some(IRValue::Slot(slot)) => Some(slot.id)
         _ => None
       }
     _ => None

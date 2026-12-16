@@ -18,6 +18,8 @@ pub fn compute_slot_liveness(CodeInfo, CFG) -> SlotLiveness
 
 pub fn convert_slot_to_ssa(CodeInfo, CFG) -> IRCode?
 
+pub fn convert_slot_to_ssa_with_inference(CodeInfo, CFG, InferenceResult?) -> IRCode?
+
 pub fn format_code_info(CodeInfo, cfg? : Bool, defuse? : Bool) -> String
 
 pub fn format_inference_result(CodeInfo, InferenceResult) -> String
@@ -193,6 +195,7 @@ pub(all) enum IRType {
   Tuple(Array[IRType])
   PartialTuple(Array[IRType])
   Vector(IRType)
+  UnitRange(IRType)
 }
 pub fn IRType::join(Self, Self) -> Self
 
@@ -225,21 +228,23 @@ pub(all) enum IRValue {
 pub(all) struct InferenceResult {
   ssa_types : Array[IRType]
   slot_types : Array[IRType]
+  storage_types : Array[IRType]
+  block_inputs : Array[Array[IRType]?]
   return_type : IRType
   iterations : Int32
 }
+pub fn InferenceResult::block_input_type(Self, Int32, Int32) -> IRType?
 pub fn InferenceResult::iterations(Self) -> Int32
 pub fn InferenceResult::return_type(Self) -> IRType
 pub fn InferenceResult::slot_type(Self, Int32) -> IRType
 pub fn InferenceResult::ssa_type(Self, Int32) -> IRType
+pub fn InferenceResult::storage_type(Self, Int32) -> IRType
 
 pub struct MethodEnvironment {
   methods : Map[String, Array[CodeInfo]]
 }
 pub fn MethodEnvironment::new() -> Self
 pub fn MethodEnvironment::register(Self, String, CodeInfo) -> Unit
-
-type PhiPlacement
 
 pub(all) struct SSAUseDef {
   uses : Array[Array[Int32]]

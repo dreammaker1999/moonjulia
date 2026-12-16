@@ -66,7 +66,10 @@ pub fn compute_dominators(cfg : CFG) -> DominatorTree {
   for b in 1..<=n {
     all.add(b)
   }
-  let dominators : Array[Set[Int32]] = Array::make(n + 1, Set::new())
+  let dominators : Array[Set[Int32]] = []
+  for _ in 0..<=n {
+    dominators.push(Set::new())
+  }
   if n >= 1 {
     dominators[1] = Set::from_array([1])
   }
@@ -133,7 +136,10 @@ fn build_dominator_tree(
 ) -> DominatorTree {
   let n = cfg.blocks.length()
   let idom : Array[Int32] = Array::make(n + 1, 0)
-  let children : Array[Array[Int32]] = Array::make(n + 1, [])
+  let children : Array[Array[Int32]] = []
+  for _ in 0..<=n {
+    children.push([])
+  }
   for b in 2..<=n {
     if dominators[b].is_empty() {
       continue
@@ -153,7 +159,10 @@ fn build_dominator_tree(
       children[best].push(b)
     }
   }
-  let frontier : Array[Set[Int32]] = Array::make(n + 1, Set::new())
+  let frontier : Array[Set[Int32]] = []
+  for _ in 0..<=n {
+    frontier.push(Set::new())
+  }
   for b in 1..<=n {
     let preds = cfg.blocks[b - 1].preds.filter(fn(p) { p > 0 })
     if preds.length() < 2 || dominators[b].is_empty() {

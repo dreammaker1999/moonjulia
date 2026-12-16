@@ -349,9 +349,9 @@ fn compile_for_one(
   let exit_label = ctx.fresh_label()
   let initial_exit_label = ctx.fresh_label()
   let body_label = ctx.fresh_label()
-  // desugaring 为循环体再建一个 loop-cont symbolicblock；当前直接使用
-  // body_label 作为 continue 目标，但 label 分配顺序必须保留。
-  let _continue_block_label = ctx.fresh_label()
+  // `loop-cont` symbolicblock 的 end label 位于循环体之后、下一次
+  // `iterate` 之前；它是 `continue` 的目标，而不是 body 入口。
+  let continue_label = ctx.fresh_label()
   let lift_start = ir.statements.length()
   let lifted_definitions = LinearIR::new()
   let previous_lift_ir = ctx.loop_definition_ir
@@ -420,9 +420,17 @@ fn compile_for_one(
     tuple_read,
     SyntaxTree::leaf("value", value="1"),
   ])
+  let iteration_names : Array[String] = []
+  collect_destructuring_leaf_names(lhs, iteration_names)
+  let restored_iteration_slots : Array[(String, Int32?)] = []
+  for name in iteration_names {
+    restored_iteration_slots.push((name, ctx.lookup_slot(name)))
+  }
   match canonical_binding_name(lhs) {
     Some(name) => {
-      let id = ctx.declare_slot(name, always_defined=true)
+      // `for i = ...` 的 `local i` 是 loop body scope 中的新 binding，
+      // 即使外层已有同名 slot，也不能在循环后继续解析到它。
+      let id = ctx.declare_slot(name, always_defined=true, fresh=true)
       ctx.mark_slot_structural(id)
       ir.statements.push(
         SyntaxTree::node("=", [ctx.slot_ref(name, id), value_field]),
@@ -440,7 +448,7 @@ fn compile_for_one(
   let mut loop_value : SyntaxTree? = None
 
   ctx.break_labels.push(exit_label)
-  ctx.continue_labels.push(body_label)
+  ctx.continue_labels.push(continue_label)
   let stmts = without_line_values(body)
   let is_innermost_comprehension_body = typed_comprehension_body &&
     !body_is_generator(body) &&
@@ -458,6 +466,15 @@ fn compile_for_one(
   ctx.leave_loop_group()
   ignore(ctx.continue_labels.pop())
   ignore(ctx.break_labels.pop())
+  ir.statements.push(
+    SyntaxTree::labeled_node("label", continue_label.to_string(), []),
+  )
+  for (name, old_id) in restored_iteration_slots {
+    match old_id {
+      Some(id) => ctx.slot_ids.set(name, id)
+      None => ignore(ctx.slot_ids.remove(name))
+    }
+  }
   if previous_lift_ir is None {
     ctx.loop_definition_ir = previous_lift_ir
     if !lifted_definitions.statements.is_empty() {

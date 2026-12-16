@@ -162,15 +162,26 @@ fn format_lowered_inference(
 }
 
 ///|
-fn format_lowered_ircode(ir : @julia_lowering.LinearIR) -> String {
+fn format_lowered_ircode(
+  ir : @julia_lowering.LinearIR,
+  argument_types : Array[@julia_compiler.IRType],
+) -> String {
   let nested = collect_codeinfo_irs(ir)
   let children = if nested.is_empty() { [ir] } else { nested }
   let mut out = ""
   for child in children {
     let ci = @julia_compiler.code_info_from_linear(child)
     let cfg = @julia_compiler.compute_cfg(ci)
+    let inference = @julia_compiler.infer_code_info_with_arguments(
+      ci, cfg, argument_types,
+    )
     out += "METHOD BEGIN\n"
-    match @julia_compiler.convert_slot_to_ssa(ci, cfg) {
+    match
+      @julia_compiler.convert_slot_to_ssa_with_inference(
+        ci,
+        cfg,
+        Some(inference),
+      ) {
       Some(ircode) => out += @julia_compiler.format_ircode(ci, ircode)
       None => out += "UNSUPPORTED\n"
     }
@@ -579,7 +590,8 @@ fn main {
               }
             }
             let argument_types : Array[@julia_compiler.IRType] = []
-            if command == "infer-ir" && fields.length() > 10 {
+            if (command == "infer-ir" || command == "ircode-ir") &&
+              fields.length() > 10 {
               if !fields[10].trim().is_empty() {
                 for name in fields[10].split(",").to_array() {
                   argument_types.push(
@@ -637,7 +649,7 @@ fn main {
                 }
                 format_lowered_inference(lowered, argument_types, environment)
               } else if command == "ircode-ir" {
-                format_lowered_ircode(lowered)
+                format_lowered_ircode(lowered, argument_types)
               } else {
                 @julia_lowering.print_ir(
                   lowered,

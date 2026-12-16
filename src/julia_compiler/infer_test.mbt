@@ -25,8 +25,9 @@ test "infer literal assignment typeassert and conservative calls" {
   ]
   ci.ssavaluetypes = 3
   let cfg = compute_cfg(ci)
-  let result = infer_code_info(ci, cfg)
+  let result = infer_code_info_with_arguments(ci, cfg, [IRType::Int64])
   assert_eq(result.slot_type(2), IRType::Const("1", "Int64"))
+  assert_eq(result.storage_type(2), IRType::Int64)
   assert_eq(result.ssa_type(2), IRType::String)
   assert_eq(result.return_type(), IRType::String)
 
@@ -65,6 +66,79 @@ test "infer joins return types across branches" {
     IRType::Union([IRType::Int64, IRType::String]),
   )
   assert_true(result.iterations() >= 1)
+}
+
+///|
+test "infer unit range and iterate tuple types" {
+  let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "n"]
+  ci.nargs = 2
+  ci.code = [
+    IRStatement::Other(global_ref(":")),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [
+          IRValue::SSA({ id: 1, }),
+          IRValue::Literal(IRLiteral::Int64(1)),
+          IRValue::Slot({ id: 2, }),
+        ],
+      }),
+    ),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [global_ref("iterate"), IRValue::SSA({ id: 2, })],
+      }),
+    ),
+    IRStatement::Return(Some(IRValue::SSA({ id: 3, }))),
+  ]
+  ci.ssavaluetypes = 4
+  let result = infer_code_info_with_arguments(ci, compute_cfg(ci), [
+    IRType::Int64,
+  ])
+  assert_eq(result.ssa_type(2), IRType::UnitRange(IRType::Int64))
+  assert_eq(
+    result.ssa_type(3),
+    IRType::Union([
+      IRType::Nothing,
+      IRType::Tuple([IRType::Int64, IRType::Int64]),
+    ]),
+  )
+}
+
+///|
+test "infer nothing refinement through slot alias and not_int" {
+  let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "x"]
+  ci.nargs = 2
+  let tuple = IRType::Tuple([IRType::Int64, IRType::Int64])
+  let iterate = IRType::Union([IRType::Nothing, tuple])
+  ci.code = [
+    IRStatement::Other(IRValue::Slot({ id: 2, })),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [
+          global_ref("==="),
+          IRValue::SSA({ id: 1, }),
+          IRValue::Literal(IRLiteral::Nothing),
+        ],
+      }),
+    ),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [global_ref("not_int"), IRValue::SSA({ id: 2, })],
+      }),
+    ),
+    IRStatement::GotoIfNot(cond=IRValue::SSA({ id: 3, }), dest=6),
+    IRStatement::Return(Some(IRValue::Slot({ id: 2, }))),
+    IRStatement::Return(None),
+  ]
+  ci.ssavaluetypes = 6
+  let result = infer_code_info_with_arguments(ci, compute_cfg(ci), [iterate])
+  assert_eq(result.block_input_type(2, 2), Some(tuple))
 }
 
 ///|
