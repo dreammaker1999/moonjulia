@@ -1,0 +1,15 @@
+Language configuration and TextMate grammar attribution
+=========================================================
+
+The following files were copied without modification from the parser
+repository's vscode-extension directory:
+
+- language-configuration.json
+- syntaxes/julia.tmLanguage.json
+
+Those source files did not contain a separate copyright or license header.
+The containing parser repository is distributed under the Apache License,
+Version 2.0; see ../LICENSE.
+
+The JuliaSyntax MIT "Expat" License from the upstream JuliaSyntax repository
+is preserved in JuliaSyntax-LICENSE.md.

@@ -405,6 +405,9 @@ fn main {
       args[i] == "ircode-ir" ||
       args[i] == "llvm-ir" ||
       args[i] == "compile-file" ||
+      args[i] == "lsp" ||
+      args[i] == "lint" ||
+      args[i] == "fmt" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
       args[i] == "bench" ||
@@ -416,11 +419,16 @@ fn main {
       command_index = i
     }
   }
-  if command_index < 0 || command_index >= args.length() - 1 {
+  if command == "lsp" {
+    @julia_lsp.run_stdio_server(@julia_lsp.LanguageServer::new())
+    return
+  }
+  let stdin_format = command == "fmt" && args.any(fn(arg) { arg == "--stdin" })
+  if !stdin_format && (command_index < 0 || command_index >= args.length() - 1) {
     println("usage: julia_syntax parse|stmt|atom|tokens|production <file>")
     return
   }
-  let path = args[args.length() - 1]
+  let path = if stdin_format { "" } else { args[args.length() - 1] }
   let mut version = (1, 6)
   for i in 0..<args.length() {
     if args[i] == "--version" && i + 1 < args.length() {
@@ -787,6 +795,46 @@ fn main {
               }
             }
             println(@base64.encode(@utf8.encode(rendered)))
+          }
+        }
+      }
+    }
+    "lsp" => @julia_lsp.run_stdio_server(@julia_lsp.LanguageServer::new())
+    "lint" => {
+      let output = @julia_lint.lint_source(text, filename=path)
+      if output.parse_failed {
+        for diagnostic in output.parse_errors {
+          eprintln(
+            "\{diagnostic.first_byte()}:\{diagnostic.last_byte()} \{diagnostic.message()}",
+          )
+        }
+        @env.exit(1)
+      }
+      for finding in output.findings {
+        let severity = finding.severity.as_str()
+        let (line, column) = @julia_lsp.diagnostic_position(text, finding.start)
+        println(
+          "\{path}:\{line}:\{column}: \{severity} [\{finding.rule}] \{finding.message}",
+        )
+      }
+      if !output.findings.is_empty() {
+        @env.exit(1)
+      }
+    }
+    "fmt" => {
+      let formatted = @julia_lsp.format_source(text)
+      if args.any(fn(arg) { arg == "--check" }) {
+        if formatted != text {
+          eprintln("would reformat \{path}")
+          @env.exit(1)
+        }
+      } else if args.any(fn(arg) { arg == "--stdin" }) {
+        println(formatted)
+      } else {
+        @fs.write_string_to_file(path, formatted) catch {
+          _ => {
+            eprintln("failed to write \{path}")
+            @env.exit(1)
           }
         }
       }

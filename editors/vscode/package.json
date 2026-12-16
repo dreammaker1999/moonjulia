@@ -1,0 +1,102 @@
+{
+  "name": "julia-syntax-vscode",
+  "displayName": "JuliaSyntax",
+  "description": "Julia language support backed by julia_syntax LSP and CLI",
+  "version": "0.1.0",
+  "publisher": "juliasyntax",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:julia"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "julia",
+        "aliases": [
+          "Julia",
+          "julia"
+        ],
+        "extensions": [
+          ".jl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "julia",
+        "scopeName": "source.julia",
+        "path": "./syntaxes/julia.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Julia Toolchain",
+      "properties": {
+        "juliaToolchain.executablePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to julia_syntax. Empty means auto-detect a bundled/workspace binary, then PATH."
+        },
+        "juliaToolchain.lint.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable Julia lint diagnostics in the language server."
+        },
+        "juliaToolchain.format.formatOnSave": {
+          "type": "boolean",
+          "default": false,
+          "description": "Format Julia documents before saving."
+        },
+        "juliaToolchain.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Trace JSON-RPC communication with the language server."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "juliaToolchain.restartServer",
+        "title": "Julia: Restart Language Server"
+      },
+      {
+        "command": "juliaToolchain.format",
+        "title": "Julia: Format Document"
+      },
+      {
+        "command": "juliaToolchain.lint",
+        "title": "Julia: Lint File"
+      },
+      {
+        "command": "juliaToolchain.compileLLVM",
+        "title": "Julia: Compile File to LLVM IR"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.12.0",
+    "@types/vscode": "^1.82.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.4.5"
+  }
+}

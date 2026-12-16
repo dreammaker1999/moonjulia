@@ -1,0 +1,16 @@
+import {
+  "username/julia_syntax",
+  "username/julia_syntax/expr",
+  "username/julia_syntax/julia_lint",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+options(
+  "native-stub": [ "stdio_stub.c" ],
+  targets: {
+    "stdio_native.mbt": [ "native" ],
+    "stdio_unsupported.mbt": [ "wasm", "js" ],
+  },
+)

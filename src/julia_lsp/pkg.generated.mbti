@@ -1,0 +1,40 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/julia_lsp"
+
+import {
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn diagnostic_position(String, Int32) -> (Int32, Int32)
+
+pub fn encode_message(@json.Json) -> Bytes
+
+pub fn format_source(String) -> String
+
+pub fn run_stdio_server(LanguageServer) -> Unit
+
+pub fn split_header(Bytes) -> (Int32, Int32)?
+
+// Errors
+
+// Types and methods
+type Document
+
+pub struct LanguageServer {
+  documents : Map[String, Document]
+  mut shutdown_requested : Bool
+  mut lint_enabled : Bool
+}
+pub fn LanguageServer::handle_json(Self, @json.Json) -> Array[@json.Json]
+pub fn LanguageServer::new() -> Self
+
+type SourceMap
+
+type SourceRange
+
+type TextPosition
+
+// Type aliases
+
+// Traits

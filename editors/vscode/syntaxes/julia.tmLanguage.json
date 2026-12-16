@@ -1,0 +1,199 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Julia",
+  "scopeName": "source.julia",
+  "fileTypes": [".jl"],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#macros"
+    },
+    {
+      "include": "#variables"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.julia",
+          "match": "#.*$"
+        },
+        {
+          "name": "comment.block.julia",
+          "begin": "#=",
+          "end": "=#"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.julia",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.julia",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.julia",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.julia",
+              "match": "\\\\."
+            },
+            {
+              "name": "constant.character.interpolation.julia",
+              "match": "\\$[a-zA-Z_][a-zA-Z0-9_]*"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.julia",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.julia",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.julia",
+          "match": "\\b\\d+\\.\\d+([eE][+-]?\\d+)?\\b"
+        },
+        {
+          "name": "constant.numeric.julia",
+          "match": "\\b\\d+\\b"
+        },
+        {
+          "name": "constant.numeric.hex.julia",
+          "match": "\\b0x[0-9a-fA-F]+\\b"
+        },
+        {
+          "name": "constant.numeric.bin.julia",
+          "match": "\\b0b[01]+\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.julia",
+          "match": "\\b(if|else|elseif|while|for|in|begin|end|do|try|catch|finally|return|break|continue|goto|quote|let|local|global|const|struct|mutable|abstract|primitive|type|function|macro|module|baremodule|using|import|export|include|where|do|end)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.julia",
+          "match": "\\b(and|or|not|&&|\\|\\||!)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.julia",
+          "match": "\\b(println|print|length|size|push!|pop!|append!|empty!|copy|deepcopy|typeof|isa|convert|promote|zero|one|zeros|ones|fill|rand|randn|sum|prod|mean|std|var|maximum|minimum|findmax|findmin|sort|sort!|reverse|reverse!|map|filter|reduce|foldl|foldr|any|all|count|first|last|take|drop|enumerate|zip|zip|pairs|keys|values|eltype|collect|vec|matrix|similar|fill!|copyto!|view|reshape|transpose|adjoint|inv|det|eigen|svd|qr|lu|chol|sqrt|exp|log|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|abs|abs2|real|imag|conj|angle|mod|rem|div|fld|cld|gcd|lcm|isapprox|isnan|isinf|isfinite|iseven|isodd|isinteger|isreal|iszero|isone|isempty|issorted)\\b"
+        },
+        {
+          "name": "entity.name.function.julia",
+          "match": "\\b(function|macro)\\s+([a-zA-Z_][a-zA-Z0-9_!]*|\\+|-|\\*|/|\\\\|\\^|÷|%)"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.julia",
+          "match": "\\b(Int|Int8|Int16|Int32|Int64|Int128|UInt|UInt8|UInt16|UInt32|UInt64|UInt128|Float16|Float32|Float64|BigInt|BigFloat|Bool|Char|String|Symbol|Array|Vector|Matrix|Tuple|NamedTuple|Dict|Set|Pair|Range|UnitRange|StepRange|LinSpace|AbstractArray|AbstractVector|AbstractMatrix|AbstractString|Number|Real|Integer|Signed|Unsigned|AbstractFloat|Rational|Irrational|Complex|Missing|Nothing|Any|DataType|Union|UnionAll|Type|TypeVar|Expr|Module|Function|Nothing)\\b"
+        },
+        {
+          "name": "storage.type.julia",
+          "match": "\\b(struct|mutable struct|abstract type|primitive type)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arithmetic.julia",
+          "match": "(\\+|-|\\*|/|\\\\|\\^|÷|%|\\.\\+|\\.-|\\.\\*|\\./|\\.\\\\|\\.\\^|\\.÷|\\.%)"
+        },
+        {
+          "name": "keyword.operator.comparison.julia",
+          "match": "(==|!=|===|!==|<|>|<=|>=|\\.<|\\.>|\\.<=|\\.>=|\\.==|\\.!=)"
+        },
+        {
+          "name": "keyword.operator.assignment.julia",
+          "match": "(=|\\+=|-=|\\*=|/=|\\\\=|\\^=|÷=|%=|:=|=>)"
+        },
+        {
+          "name": "keyword.operator.range.julia",
+          "match": "(:(?!:)|\\.\\.)"
+        },
+        {
+          "name": "keyword.operator.pipe.julia",
+          "match": "(\\|>|\\.<\\.|\\.>)"
+        },
+        {
+          "name": "keyword.operator.broadcast.julia",
+          "match": "\\."
+        }
+      ]
+    },
+    "macros": {
+      "patterns": [
+        {
+          "name": "entity.name.function.macro.julia",
+          "match": "@[a-zA-Z_][a-zA-Z0-9_!]*"
+        }
+      ]
+    },
+    "variables": {
+      "patterns": [
+        {
+          "name": "variable.other.constant.julia",
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
+        },
+        {
+          "name": "variable.parameter.julia",
+          "match": "\\b[a-zA-Z_][a-zA-Z0-9_!]*\\b(?=\\s*::)"
+        },
+        {
+          "name": "variable.other.julia",
+          "match": "\\b[a-zA-Z_][a-zA-Z0-9_!]*\\b"
+        }
+      ]
+    }
+  }
+}

@@ -36,6 +36,8 @@ pub fn ir_type_from_name(String) -> IRType
 
 pub fn ir_type_name(IRType) -> String
 
+pub fn ircode_to_llvm(IRCode, function_name~ : String) -> Result[String, String]
+
 pub fn scan_slot_def_use(CodeInfo) -> Array[SlotDefUse]
 
 pub fn scan_ssa_def_use(CodeInfo) -> SSAUseDef
@@ -128,6 +130,8 @@ pub(all) struct IRCode {
   new_nodes : Array[IRStatement]
   types : Array[IRType]
   arg_count : Int32
+  block_ranges : Array[StmtRange]
+  block_map : Array[Int32]
 }
 pub fn IRCode::arg_count(Self) -> Int32
 pub fn IRCode::statements(Self) -> Array[IRStatement]
