@@ -432,7 +432,7 @@ fn compile_short_circuit(
     return None
   }
   let result_slot = if needs_value {
-    Some(ctx.new_internal_slot())
+    Some(ctx.new_late_internal_slot())
   } else {
     None
   }

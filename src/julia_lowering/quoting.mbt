@@ -120,7 +120,11 @@ fn compile_quote_node(
       } else {
         ctx.source_filename + ":" + line.to_string()
       }
-      SyntaxTree::leaf("value", value=":(#= " + location + " =#)")
+      SyntaxTree::leaf("value", value=":(#= " + location + " =#)").with_runtime_value(
+        "LineNumberNode",
+        ":(#= :" + line.to_string() + " =#)",
+        quoted=true,
+      )
     }
     @expr.Value::Sym(name) => symbol_node(name)
     @expr.Value::Quote(inner) =>

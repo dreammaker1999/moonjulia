@@ -380,7 +380,14 @@ fn compile_for_one(
       match copied {
         @expr.Value::Sym(copied_name) => {
           let old = match ctx.lookup_slot(copied_name) {
-            Some(id) => ctx.slot_ref(copied_name, id)
+            Some(id) => {
+              // `for_copied` 在内层循环体入口读取外层迭代变量；这次
+              // 编译器生成的复制也是 analyze_variables! 之外的真实
+              // Slot read（CodeInfo flags 的 0x10 位）。
+              ctx.mark_slot_read(id)
+              ctx.mark_binding_read_for_slot(id)
+              ctx.slot_ref(copied_name, id)
+            }
             None => global_node(ctx, copied_name)
           }
           let old_arg = if old.head == "globalref" || old.head == "slot" {
@@ -394,6 +401,9 @@ fn compile_for_one(
             fresh=true,
           )
           ctx.mark_slot_ssa_binding(id)
+          // 循环复制初始化是该局部的第一次赋值；循环体中的重新赋值
+          // 会再计一次，因此 `x = 10` 后的副本不是 assigned-once。
+          ctx.note_codeinfo_source_assignment(id)
           ir.statements.push(
             SyntaxTree::node("=", [ctx.slot_ref(copied_name, id), old_arg]),
           )

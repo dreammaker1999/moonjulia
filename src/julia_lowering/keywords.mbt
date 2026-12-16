@@ -301,6 +301,23 @@ fn compile_keyword_closure_family(
     closure_body_name=body_name,
     closure_outer_type=outer_type_name,
   )
+  // 函数声明在作用域分析中产生一次赋值和读取；关键字 family 的
+  // kw_body 与外层函数各有一个 BindingId，且槽可能在实例化时才建立。
+  for function_slot_name in [body_name, name] {
+    match ctx.lookup_slot(function_slot_name) {
+      Some(id) => {
+        ctx.note_codeinfo_source_assignment(id)
+        ctx.mark_binding_read_for_slot(id)
+        if function_slot_name == body_name {
+          match ctx.binding_info_for_slot(id) {
+            Some(binding) => binding.is_called = true
+            None => ()
+          }
+        }
+      }
+      None => ()
+    }
+  }
   let slot = ctx.slot_ref(name, ctx.lookup_slot(name).unwrap_or(1))
   if in_tail_pos {
     emit_return_value(ctx, ir, slot)

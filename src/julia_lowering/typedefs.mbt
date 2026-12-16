@@ -68,6 +68,7 @@ fn compile_typegroup_definition(
     ignore(ir.statements.pop())
     ir.statements.push(SyntaxTree::node("=", [name_slot, placeholder]))
     ctx.mark_slot_defined(name_id)
+    ctx.mark_binding_read_for_slot(name_id)
     entries.push(TypegroupEntry::{
       name,
       name_slot,
@@ -347,6 +348,7 @@ fn compile_struct_definition(
   ignore(ir.statements.pop())
   ir.statements.push(SyntaxTree::node("=", [name_slot, placeholder_call]))
   ctx.mark_slot_defined(name_id)
+  ctx.mark_binding_read_for_slot(name_id)
   let tv_names : Array[String] = []
   for param in type_params {
     match static_parameter_name(param) {
@@ -932,6 +934,7 @@ fn compile_simple_type_definition(
   // 类型名 slot 先于 TypeVar slot 创建，与 JuliaLowering 的槽顺序一致。
   let type_name = ctx.declare_slot(name, always_defined=true, fresh=true)
   let type_slot = ctx.slot_ref(name, type_name)
+  ctx.mark_binding_read_for_slot(type_name)
   let tv_slots = create_definition_typevars(type_params, ctx, ir)
   let tv_args : Array[SyntaxTree] = []
   for tv in tv_slots {
@@ -1093,6 +1096,8 @@ fn create_definition_typevars(
     ignore(tv)
     ir.statements.push(SyntaxTree::node("=", [slot, tv_call]))
     ctx.mark_slot_defined(id)
+    ctx.bindings.add_assign(ctx.binding_id_for_slot(id))
+    ctx.mark_binding_read_for_slot(id)
     ctx.set_typevar_value(name, slot)
     slots.push(slot)
   }

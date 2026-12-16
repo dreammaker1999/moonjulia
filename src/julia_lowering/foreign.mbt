@@ -70,9 +70,11 @@ fn compile_ccall(
   let mut convention = SyntaxTree::leaf("symbol", value=":ccall")
   let mut arity = 0
   if at_ccall {
-    convention = SyntaxTree::leaf(
-      "inert",
-      value="(:ccall, 0x0000, " + (if gc_safe { "true" } else { "false" }) + ")",
+    let convention_text = "(:ccall, 0x0000, " +
+      (if gc_safe { "true" } else { "false" }) +
+      ")"
+    convention = SyntaxTree::leaf("inert", value=convention_text).with_runtime_value(
+      "Tuple{Symbol, UInt16, Bool}", convention_text,
     )
     if gc_safe {
       arity = 1
@@ -279,9 +281,13 @@ fn compile_cfunction(
   }
   let result = SyntaxTree::node("cfunction", [
     if closed_over {
-      SyntaxTree::leaf("globalref", value="Base.CFunction")
+      SyntaxTree::leaf("globalref", value="Base.CFunction").with_runtime_value(
+        "DataType", "Base.CFunction",
+      )
     } else {
-      SyntaxTree::leaf("value", value="Ptr{Nothing}")
+      SyntaxTree::leaf("value", value="Ptr{Nothing}").with_runtime_value(
+        "DataType", "Ptr{Nothing}",
+      )
     },
     if closed_over {
       callable_arg

@@ -610,7 +610,7 @@ fn compile_closure_instance(
     match ctx.lookup_slot(name) {
       Some(id) => {
         let slot = ctx.slot_ref(name, id)
-        ctx.mark_slot_read(id)
+        ctx.mark_compiler_slot_read(id)
         let is_boxed = closure_capture_needs_box(name, body, ctx)
         let remapped_arg = ctx.slot_is_remapped_argument
           .get(id)
@@ -1141,19 +1141,51 @@ fn initialize_let_function_boxes(
 }
 
 ///|
-fn closure_capture_type(name : String, ctx : LoweringContext) -> @expr.Value? {
-  match ctx.outer_ctx {
-    Some(outer) =>
-      match outer.lookup_slot(name) {
-        Some(id) =>
-          match outer.slot_type(id) {
-            Some(ty) => Some(ty)
-            None => closure_capture_type(name, outer)
-          }
-        None => closure_capture_type(name, outer)
-      }
-    None => None
+/// typed captured local 的 Box 属于 let 外层绑定，必须在类型表达式和
+/// RHS 求值前存在。只处理调用前已预声明、带显式类型的 Box 槽。
+fn initialize_typed_capture_boxes(
+  typed_names : Array[String],
+  ctx : LoweringContext,
+  ir : LinearIR,
+) -> Unit {
+  let slot_count = ctx.slots.length()
+  for index in 0..<slot_count {
+    let id = index + 1
+    let name = ctx.slots[index]
+    if ctx.closure_boxed_ids.get(id).unwrap_or(false) &&
+      typed_names.contains(name) &&
+      !ctx.slot_argument.get(id).unwrap_or(false) &&
+      ctx.slot_assignment_count.get(id).unwrap_or(0) == 0 {
+      ir.statements.push(
+        SyntaxTree::node("=", [ctx.slot_ref(name, id), core_call("Box", [])]),
+      )
+      ctx.mark_slot_defined(id)
+    }
   }
+}
+
+///|
+fn closure_capture_type(name : String, ctx : LoweringContext) -> @expr.Value? {
+  let visited : Array[Int32] = []
+  fn search(ctx : LoweringContext) -> @expr.Value? {
+    if visited.contains(ctx.context_id) {
+      return None
+    }
+    visited.push(ctx.context_id)
+    match ctx.outer_ctx {
+      Some(outer) =>
+        match outer.lookup_slot(name) {
+          Some(id) =>
+            match outer.slot_type(id) {
+              Some(ty) => Some(ty)
+              None => search(outer)
+            }
+          None => search(outer)
+        }
+      None => None
+    }
+  }
+  search(ctx)
 }
 
 ///|
@@ -1332,10 +1364,11 @@ fn compile_named_local_function(
   in_tail_pos : Bool,
 ) -> SyntaxTree? {
   let name = function_name(sig).unwrap_or("#function")
+  let function_slot_before = ctx.lookup_slot(name)
   let type_name = next_named_closure_type_name(name, ctx)
   let capture_names = closure_capture_candidates(sig, body, ctx)
   prepare_function_closure_captures(capture_names, body, ctx, ir)
-  compile_closure_instance(
+  let result = compile_closure_instance(
     type_name,
     sig,
     body,
@@ -1347,6 +1380,15 @@ fn compile_named_local_function(
     in_tail_pos,
     capture_names~,
   )
+  match function_slot_before {
+    Some(id) => {
+      ctx.slot_function_binding.set(id, true)
+      ctx.note_codeinfo_source_assignment(id)
+      ctx.mark_binding_read_for_slot(id)
+    }
+    None => ctx.note_codeinfo_function_binding(name)
+  }
+  result
 }
 
 ///|
@@ -1479,7 +1521,7 @@ fn prepare_method_arg_remaps(
       insert_index,
       SyntaxTree::node("=", [new_slot, old_slot]),
     )
-    ctx.mark_slot_read(original)
+    ctx.mark_compiler_slot_read(original)
     insert_index += 1
   }
   for entry in remapped_args {
@@ -1829,6 +1871,17 @@ fn collect_nested_closure_assigned_names(
 ) -> Unit {
   match value {
     @expr.Value::Expr(head="function" | "->", args=[sig, body]) => {
+      let assigned : Array[String] = []
+      collect_closure_assigned_names(body, assigned)
+      for name in assigned {
+        if !names.contains(name) {
+          names.push(name)
+        }
+      }
+    }
+    @expr.Value::Expr(head="=", args=[sig, body]) if is_function_definition(
+        value,
+      ) => {
       let assigned : Array[String] = []
       collect_closure_assigned_names(body, assigned)
       for name in assigned {

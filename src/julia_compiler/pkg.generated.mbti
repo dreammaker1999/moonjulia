@@ -1,0 +1,250 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/julia_compiler"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/set",
+  "username/julia_syntax/julia_lowering",
+}
+
+// Values
+pub fn code_info_from_linear(@julia_lowering.LinearIR, module_name? : String) -> CodeInfo
+
+pub fn compute_cfg(CodeInfo) -> CFG
+
+pub fn compute_dominators(CFG) -> DominatorTree
+
+pub fn compute_slot_liveness(CodeInfo, CFG) -> SlotLiveness
+
+pub fn format_code_info(CodeInfo, cfg? : Bool, defuse? : Bool) -> String
+
+pub fn infer_code_info(CodeInfo, CFG) -> InferenceResult
+
+pub fn scan_slot_def_use(CodeInfo) -> Array[SlotDefUse]
+
+pub fn scan_ssa_def_use(CodeInfo) -> SSAUseDef
+
+pub fn validate_code_info(CodeInfo) -> Array[IRValidationIssue]
+
+pub fn validate_ssa_dominance(CodeInfo, CFG, DominatorTree) -> Array[IRValidationIssue]
+
+// Errors
+
+// Types and methods
+#derive(Show)
+pub(all) struct BasicBlock {
+  range : StmtRange
+  preds : Array[Int32]
+  succs : Array[Int32]
+}
+pub fn BasicBlock::preds(Self) -> Array[Int32]
+pub fn BasicBlock::range(Self) -> StmtRange
+pub fn BasicBlock::succs(Self) -> Array[Int32]
+
+#derive(Show)
+pub(all) struct CFG {
+  blocks : Array[BasicBlock]
+  index : Array[Int32]
+  inst_blocks : Array[Int32]
+}
+pub fn CFG::blocks(Self) -> Array[BasicBlock]
+pub fn CFG::index(Self) -> Array[Int32]
+pub fn CFG::inst_blocks(Self) -> Array[Int32]
+
+pub(all) struct CodeInfo {
+  module_name : String
+  mut code : Array[IRStatement]
+  debuginfo : String
+  mut ssavaluetypes : Int32
+  mut ssaflags : Array[UInt32]
+  mut slotnames : Array[String]
+  mut slotflags : Array[Int32]
+  slottypes : String
+  rettype : String
+  parent : String
+  edges : String
+  min_world : UInt64
+  max_world : UInt64
+  method_for_inference_limit_heuristics : String
+  mut nargs : Int32
+  propagate_inbounds : Bool
+  mut has_fcall : Bool
+  mut has_image_globalref : Bool
+  nospecializeinfer : Bool
+  mut isva : Bool
+  inlining : Int32
+  constprop : Int32
+  purity : Int32
+  inlining_cost : Int32
+}
+pub fn CodeInfo::isva(Self) -> Bool
+pub fn CodeInfo::module_name(Self) -> String
+pub fn CodeInfo::nargs(Self) -> Int32
+pub fn CodeInfo::new(String) -> Self
+pub fn CodeInfo::slotflags(Self) -> Array[Int32]
+pub fn CodeInfo::slotnames(Self) -> Array[String]
+pub fn CodeInfo::ssaflags(Self) -> Array[UInt32]
+pub fn CodeInfo::ssavaluetypes(Self) -> Int32
+pub fn CodeInfo::statements(Self) -> Array[IRStatement]
+
+pub(all) struct DominatorTree {
+  dominators : Array[@set.Set[Int32]]
+  idom : Array[Int32]
+  children : Array[Array[Int32]]
+  dominance_frontier : Array[@set.Set[Int32]]
+}
+pub fn DominatorTree::children(Self, Int32) -> Array[Int32]
+pub fn DominatorTree::dominates(Self, Int32, Int32) -> Bool
+pub fn DominatorTree::frontier(Self, Int32) -> Array[Int32]
+pub fn DominatorTree::idom(Self, Int32) -> Int32
+pub fn DominatorTree::is_reachable(Self, Int32) -> Bool
+
+#derive(Eq, Show)
+pub(all) struct GlobalRef {
+  module_name : String
+  name : String
+}
+
+pub(all) struct IRExpr {
+  head : String
+  args : Array[IRValue]
+}
+
+#derive(Show)
+pub(all) enum IRLiteral {
+  Nothing
+  Bool(Bool)
+  Int64(Int64)
+  Int32(Int32)
+  Int16(Int16)
+  Int8(Int32)
+  UInt64(UInt64)
+  UInt32(UInt32)
+  UInt16(UInt16)
+  UInt8(Byte)
+  Float64(Double)
+  Float32(Float)
+  Char(UInt32)
+  String(String)
+  Opaque(ty~ : String, text~ : String)
+}
+
+pub(all) enum IRStatement {
+  Expr(IRExpr)
+  Return(IRValue?)
+  Goto(label~ : Int32)
+  GotoIfNot(cond~ : IRValue, dest~ : Int32)
+  Enter(catch_dest~ : Int32, scope~ : IRValue?)
+  Newvar(SlotNumber)
+  Nothing
+  Other(IRValue)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum IRType {
+  Bottom
+  Any
+  Nothing
+  Bool
+  Int64
+  Int32
+  Int16
+  Int8
+  UInt64
+  UInt32
+  UInt16
+  UInt8
+  Float64
+  Float32
+  String
+  Char
+  Module
+}
+pub fn IRType::join(Self, Self) -> Self
+
+#derive(Show)
+pub(all) struct IRValidationIssue {
+  inst : Int32
+  code : String
+  message : String
+}
+pub fn IRValidationIssue::code(Self) -> String
+pub fn IRValidationIssue::inst(Self) -> Int32
+pub fn IRValidationIssue::message(Self) -> String
+
+pub(all) enum IRValue {
+  Slot(SlotNumber)
+  SSA(SSAValue)
+  Global(GlobalRef)
+  Quote(IRValue)
+  Literal(IRLiteral)
+  StaticParameter(Int32)
+  Expr(IRExpr)
+  Symbol(String)
+  Module(String)
+  NestedCodeInfo(CodeInfo)
+  OpaqueValue(ty~ : String, text~ : String)
+  Undef
+}
+
+pub(all) struct InferenceResult {
+  ssa_types : Array[IRType]
+  slot_types : Array[IRType]
+  return_type : IRType
+  iterations : Int32
+}
+pub fn InferenceResult::iterations(Self) -> Int32
+pub fn InferenceResult::return_type(Self) -> IRType
+pub fn InferenceResult::slot_type(Self, Int32) -> IRType
+pub fn InferenceResult::ssa_type(Self, Int32) -> IRType
+
+pub(all) struct SSAUseDef {
+  uses : Array[Array[Int32]]
+}
+pub fn SSAUseDef::definition(Self, Int32) -> Int32
+pub fn SSAUseDef::uses_at(Self, Int32) -> Array[Int32]
+
+#derive(Eq, Show)
+pub(all) struct SSAValue {
+  id : Int32
+}
+
+#derive(Show)
+pub(all) struct SlotDefUse {
+  slot : Int32
+  defs : Array[Int32]
+  uses : Array[Int32]
+  newvar_defs : Array[Int32]
+}
+pub fn SlotDefUse::defs(Self) -> Array[Int32]
+pub fn SlotDefUse::newvar_defs(Self) -> Array[Int32]
+pub fn SlotDefUse::slot(Self) -> Int32
+pub fn SlotDefUse::uses(Self) -> Array[Int32]
+
+pub(all) struct SlotLiveness {
+  live_in : Array[@set.Set[Int32]]
+  live_out : Array[@set.Set[Int32]]
+}
+pub fn SlotLiveness::live_in(Self) -> Array[@set.Set[Int32]]
+pub fn SlotLiveness::live_out(Self) -> Array[@set.Set[Int32]]
+
+#derive(Eq, Show)
+pub(all) struct SlotMetadata {
+  name : String
+  flags : Int32
+}
+
+#derive(Eq, Show)
+pub(all) struct SlotNumber {
+  id : Int32
+}
+
+#derive(Eq, Show)
+pub(all) struct StmtRange {
+  first : Int32
+  last : Int32
+}
+
+// Type aliases
+
+// Traits

@@ -97,6 +97,97 @@ fn preferred_validation_expr(
 }
 
 ///|
+fn format_lowered_codeinfo(
+  ir : @julia_lowering.LinearIR,
+  verify~ : Bool,
+  dominance~ : Bool,
+  case_label : String,
+) -> String {
+  let ci = @julia_compiler.code_info_from_linear(ir)
+  if verify || dominance {
+    emit_codeinfo_validation(ci, case_label, dominance~)
+  }
+  if verify {
+    ignore(@julia_compiler.infer_code_info(ci, @julia_compiler.compute_cfg(ci)))
+  }
+  let mut out = @julia_compiler.format_code_info(ci)
+  let nested = collect_codeinfo_irs(ir)
+  for child in nested {
+    let child_ci = @julia_compiler.code_info_from_linear(child)
+    if verify || dominance {
+      emit_codeinfo_validation(child_ci, case_label + ":nested", dominance~)
+    }
+    if verify {
+      ignore(
+        @julia_compiler.infer_code_info(
+          child_ci,
+          @julia_compiler.compute_cfg(child_ci),
+        ),
+      )
+    }
+    out += "\nNESTED BEGIN\n"
+    out += @julia_compiler.format_code_info(child_ci)
+    out += "NESTED END\n"
+  }
+  out
+}
+
+///|
+fn emit_codeinfo_validation(
+  ci : @julia_compiler.CodeInfo,
+  case_label : String,
+  dominance~ : Bool,
+) -> Unit {
+  let issues = @julia_compiler.validate_code_info(ci)
+  if dominance {
+    let cfg = @julia_compiler.compute_cfg(ci)
+    issues.append(
+      @julia_compiler.validate_ssa_dominance(
+        ci,
+        cfg,
+        @julia_compiler.compute_dominators(cfg),
+      ),
+    )
+  }
+  if !issues.is_empty() {
+    eprintln("CODEINFO VALIDATION FAILED \{case_label}")
+    for issue in issues {
+      eprintln("inst=\{issue.inst} \{issue.code}: \{issue.message}")
+    }
+  }
+}
+
+///|
+fn collect_nested_codeinfo_irs(
+  tree : @julia_lowering.SyntaxTree,
+  result : Array[@julia_lowering.LinearIR],
+) -> Unit {
+  match tree.code_info_value() {
+    Some(ir) => {
+      result.push(ir)
+      // 一个 SyntaxTree 节点持有完整嵌套 IR；不要再遍历其打印子树，
+      // 否则同一 CodeInfo 会被收集多次。
+      return
+    }
+    None => ()
+  }
+  for child in tree.children() {
+    collect_nested_codeinfo_irs(child, result)
+  }
+}
+
+///|
+fn collect_codeinfo_irs(
+  ir : @julia_lowering.LinearIR,
+) -> Array[@julia_lowering.LinearIR] {
+  let result : Array[@julia_lowering.LinearIR] = []
+  for statement in ir.statements() {
+    collect_nested_codeinfo_irs(statement, result)
+  }
+  result
+}
+
+///|
 fn main {
   let args = @env.args()
   if args.length() < 2 {
@@ -118,6 +209,7 @@ fn main {
       args[i] == "diag-cases" ||
       args[i] == "expr-cases" ||
       args[i] == "lower-ir" ||
+      args[i] == "codeinfo-ir" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
       args[i] == "bench" ||
@@ -316,12 +408,15 @@ fn main {
         let source = stream.text_bytes()
         println(@jl.syntax_node_to_expr(tree, source).to_json())
       }
-    "lower-ir" => {
+    "lower-ir" | "codeinfo-ir" => {
+      let verify_codeinfo = args.any(fn(arg) { arg == "--verify" })
+      let dominance_codeinfo = args.any(fn(arg) { arg == "--dominance" })
       // Batch lowering baseline: one recorded TSV case per line (see
       // tools/record_lowering_cases.jl). Emits one base64 IR/status per line,
       // in the same order, so the Python runner can diff without splitting.
       let mut current_case_file = ""
       let mut current_source_group = ""
+      let mut current_case_index = 0
       for line in text.split("\n") {
         if line.trim().is_empty() {
           continue
@@ -390,16 +485,28 @@ fn main {
               }
             }
             let rendered = if diags.is_empty() {
-              @julia_lowering.print_ir(
-                @julia_lowering.lower_expr_with_source_info(
-                  statement,
-                  input,
-                  first_line=start_line,
-                  filename~,
-                  flisp_compat=fields.length() > 9,
-                ),
-                method_filter=decode_b64_field(fields[3]),
+              let lowered = @julia_lowering.lower_expr_with_source_info(
+                statement,
+                input,
+                first_line=start_line,
+                filename~,
+                flisp_compat=fields.length() > 9,
               )
+              if command == "codeinfo-ir" {
+                current_case_index += 1
+                let case_label = "\{current_case_file}#\{fields[1]}@\{current_case_index}"
+                format_lowered_codeinfo(
+                  lowered,
+                  verify=verify_codeinfo,
+                  dominance=dominance_codeinfo,
+                  case_label,
+                )
+              } else {
+                @julia_lowering.print_ir(
+                  lowered,
+                  method_filter=decode_b64_field(fields[3]),
+                )
+              }
             } else {
               let full_source = if filename.is_empty() {
                 ""

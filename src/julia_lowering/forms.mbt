@@ -735,10 +735,14 @@ fn compile_where_expression(
   for spec in specs {
     let name = static_parameter_name(spec).unwrap_or("#T")
     let tv_slot = match ctx.lookup_slot(name) {
-      Some(id) => ctx.slot_ref(name, id)
+      Some(id) => {
+        ctx.mark_binding_read_for_slot(id)
+        ctx.slot_ref(name, id)
+      }
       None => {
         let id = ctx.declare_slot(name, always_defined=true, fresh=true)
         let slot = ctx.slot_ref(name, id)
+        ctx.mark_binding_read_for_slot(id)
         ctx.set_typevar_value(name, slot)
         slot
       }
@@ -793,7 +797,10 @@ fn compile_where_expression(
     // 黄金 IR 中 UnionAll 直接引用 slot；TypeVar 赋值本身是普通语句，
     // 不能使用编号后的 `%₁` 代替 slot。
     ir.statements.push(SyntaxTree::node("=", [tv_slot, tv]))
-    ctx.mark_slot_defined(slot_id_of(tv_slot))
+    let tv_id = slot_id_of(tv_slot)
+    ctx.mark_slot_defined(tv_id)
+    let tv_binding_id = ctx.binding_id_for_slot(tv_id)
+    ctx.bindings.add_assign(tv_binding_id)
     tv_slots.push(tv_slot)
   }
   let base_node = compile_type_expression(base_value, ctx, ir)
@@ -876,7 +883,9 @@ fn compile_static_type_expression(
       if mod_name == "Core" {
         SyntaxTree::leaf("core", value=name)
       } else if mod_name == "Base" && name == "MacroContext" {
-        SyntaxTree::leaf("value", value="Base.MacroContext")
+        SyntaxTree::leaf("value", value="Base.MacroContext").with_runtime_value(
+          "DataType", "Base.MacroContext",
+        )
       } else {
         global_node(
           ctx,
@@ -914,10 +923,14 @@ fn compile_type_expression(
 ) -> SyntaxTree {
   match value {
     @expr.Value::Sym(name) if name == "SyntaxContext" =>
-      SyntaxTree::leaf("value", value="SyntaxContext")
+      SyntaxTree::leaf("value", value="SyntaxContext").with_runtime_value(
+        "DataType", "SyntaxContext",
+      )
     @expr.Value::Global(mod=mod_name, name~) =>
       if mod_name == "Base" && name == "MacroContext" {
-        SyntaxTree::leaf("value", value="Base.MacroContext")
+        SyntaxTree::leaf("value", value="Base.MacroContext").with_runtime_value(
+          "DataType", "Base.MacroContext",
+        )
       } else if mod_name == "Core" &&
         (name == "LineNumberNode" || name == "Module") {
         SyntaxTree::leaf("core", value=name)

@@ -28,11 +28,12 @@ pub fn lower_expr_with_source_info(
   ctx.source_filename = filename
   ctx.flisp_compat = flisp_compat
   let ir = LinearIR::new()
+  ir.module_name = ctx.module_name
   ir.source_location = first_line
   lower_in_context(value, ctx, ir, true)
   // Julia compile_body：先过滤 newvar，再做 label/SSA/slot 重编号。
   filter_unnecessary_newvars(ir, ctx)
-  ir.slot_header = ctx.slot_header()
+  ir.slot_header = ctx.slot_header(ir=Some(ir))
   finalize_labels(ir, ctx=Some(ctx))
   ir
 }
@@ -45,6 +46,10 @@ fn lower_in_context(
   toplevel : Bool,
 ) -> Unit {
   predeclare_locals(value, ctx)
+  // 根作用域不做 newvar 的 DefUse 决策，但同一遍历可记录源码读取，
+  // 供 CodeInfo 的 Slot.is_read 使用；状态本身随后丢弃。
+  let read_state = make_defuse_state(ctx, Map([]))
+  ignore(du_visit(ctx, read_state, value))
   emit_newvars(value, ctx, ir)
   match value {
     @expr.Value::Expr(head="toplevel", args~) => {
@@ -161,12 +166,23 @@ fn predeclare_locals(value : @expr.Value, ctx : LoweringContext) -> Unit {
           }
       }
     }
-    @expr.Value::Expr(head="function", args=[sig, _]) if ctx.in_hard_scope() =>
-      match function_name(sig) {
-        Some(name) if ctx.lookup_slot(name) is None =>
-          ignore(ctx.declare_slot(name, always_defined=true))
-        _ => ()
+    @expr.Value::Expr(head="function", args=[sig, body]) => {
+      if ctx.in_hard_scope() {
+        match function_name(sig) {
+          Some(name) if ctx.lookup_slot(name) is None =>
+            ignore(ctx.declare_slot(name, always_defined=true))
+          _ => ()
+        }
       }
+      // 命名函数体是独立 lambda；即使当前是 toplevel thunk，也不能把
+      // 其中的 local/赋值递归声明到外层 Slots。函数字面量由自身编译
+      // 入口预声明。只访问签名中的默认参数/类型环境，不进入函数体。
+      if !ctx.in_function_method {
+        predeclare_locals(sig, ctx)
+      } else {
+        ignore(body)
+      }
+    }
     @expr.Value::Expr(
       head="for"
       | "for_copied"
@@ -211,17 +227,52 @@ fn predeclare_locals(value : @expr.Value, ctx : LoweringContext) -> Unit {
 }
 
 ///|
+fn collect_typed_assignment_names(
+  value : @expr.Value,
+  names : Array[String],
+) -> Unit {
+  match value {
+    @expr.Value::Expr(head="=", args=[lhs, _]) =>
+      if assignment_lhs_has_type_decl(lhs) {
+        collect_assigned_lhs_names(lhs, names)
+      }
+    @expr.Value::Expr(head="block", args~) =>
+      for child in args {
+        collect_typed_assignment_names(child, names)
+      }
+    _ => ()
+  }
+}
+
+///|
 fn let_binding_has_typed_assignment(value : @expr.Value) -> Bool {
   match value {
     @expr.Value::Expr(head="=", args=[lhs, _]) =>
-      match lhs {
-        @expr.Value::Expr(head="::", ..) => true
-        _ => false
-      }
+      assignment_lhs_has_type_decl(lhs)
     @expr.Value::Expr(head="block", args~) => {
       let mut found = false
       for child in args {
         if !found && let_binding_has_typed_assignment(child) {
+          found = true
+        }
+      }
+      found
+    }
+    _ => false
+  }
+}
+
+///|
+/// 解构左值中的 `x::T` 会在作用域分析后形成独立的 `decl` 节点。
+/// 预声明必须穿透 tuple/parameters，否则 DefUse 遍历到该 BindingId
+/// 时仍无法解析名字，从而漏掉类型声明自身的 read 标记。
+fn assignment_lhs_has_type_decl(lhs : @expr.Value) -> Bool {
+  match lhs {
+    @expr.Value::Expr(head="::", ..) => true
+    @expr.Value::Expr(head="tuple" | "parameters" | "...", args~) => {
+      let mut found = false
+      for child in args {
+        if !found && assignment_lhs_has_type_decl(child) {
           found = true
         }
       }
@@ -255,10 +306,20 @@ fn predeclare_assigned_locals(
               @expr.Value::Expr(head="tuple", args=rhs_items) if tuple_elimination_supported(
                   lhs_items, rhs_items,
                 ) => declare_assigned_lhs_names(lhs, ctx, false)
-              _ => declare_binding(lhs, ctx, false)
+              _ =>
+                if assignment_lhs_has_type_decl(lhs) {
+                  declare_assigned_lhs_names(lhs, ctx, false)
+                } else {
+                  declare_binding(lhs, ctx, false)
+                }
             }
           }
-        _ => declare_binding(lhs, ctx, false)
+        _ =>
+          if assignment_lhs_has_type_decl(lhs) {
+            declare_assigned_lhs_names(lhs, ctx, false)
+          } else {
+            declare_binding(lhs, ctx, false)
+          }
       }
       predeclare_assigned_locals(rhs, ctx)
     }
@@ -596,7 +657,7 @@ fn emit_return_value(
     let saved = if simple_atom {
       result
     } else {
-      let slot = ctx.new_internal_slot()
+      let slot = ctx.new_late_internal_slot()
       ir.statements.push(SyntaxTree::node("=", [slot, result]))
       ctx.mark_slot_defined(slot_id_of(slot))
       slot
@@ -838,6 +899,11 @@ fn remap_ssa_ids(
     }
     return SyntaxTree::leaf("ssavalue", value=new_id)
   }
+  if tree.children().is_empty() && tree.literal is Some(literal) {
+    let mapped = SyntaxTree::leaf(tree.head, value=tree.value.unwrap_or(""))
+    mapped.literal = Some(literal)
+    return mapped
+  }
   if tree.head == "enter" {
     let old = tree.value.unwrap_or("")
     let target = match labels.get(old) {
@@ -852,11 +918,27 @@ fn remap_ssa_ids(
       for child in children {
         mapped.push(remap_ssa_ids(child, mapping, labels, ctx~))
       }
-      if tree.value is Some(value) {
+      let rebuilt = if tree.value is Some(value) {
         SyntaxTree::labeled_node(tree.head, value, mapped)
       } else {
         SyntaxTree::node(tree.head, mapped)
       }
+      let rebuilt = match tree.runtime_value() {
+        Some((ty, text, quoted)) =>
+          rebuilt.with_runtime_value(ty, text, quoted~)
+        None => rebuilt
+      }
+      let rebuilt = match tree.global_module() {
+        Some(module_path) => rebuilt.with_global_module(module_path)
+        None => rebuilt
+      }
+      let rebuilt = if tree.is_runtime_symbol() {
+        rebuilt.with_runtime_symbol()
+      } else {
+        rebuilt
+      }
+      rebuilt.literal = tree.literal
+      rebuilt
     }
     None =>
       match tree.code_info {
@@ -870,6 +952,12 @@ fn remap_ssa_ids(
               children: None,
               code_info: Some(nested_ir),
               binding_id: 0,
+              literal: tree.literal,
+              runtime_type: tree.runtime_type,
+              runtime_text: tree.runtime_text,
+              runtime_quoted: tree.runtime_quoted,
+              global_module: tree.global_module,
+              runtime_symbol: tree.runtime_symbol,
             }
           }
         None => tree
@@ -909,19 +997,56 @@ fn compile_boxed_slot_read(
   ir.statements.push(SyntaxTree::labeled_node("goto", done_label, []))
   ir.statements.push(SyntaxTree::labeled_node("label", undefined_label, []))
   // 前向函数捕获复用已声明的 undef 槽；普通 Box 读取才新建临时槽。
+  let previous_type = match ctx.lookup_slot(name) {
+    Some(existing) => ctx.slot_type(existing)
+    None => None
+  }
   let id = match ctx.lookup_slot(name) {
     Some(existing) if ctx.closure_undef_ids.contains(name) => existing
     _ => ctx.declare_slot(name, always_defined=false, fresh=true)
   }
+  match previous_type {
+    Some(ty) => ctx.set_slot_type(id, ty)
+    None => ()
+  }
+  ctx.slot_late_internal.set(id, true)
   let undef_slot = ctx.slot_ref(name, id)
   ir.statements.push(SyntaxTree::node("newvar", [undef_slot]))
   ir.statements.push(undef_slot)
   ir.statements.push(SyntaxTree::labeled_node("label", done_label, []))
-  SyntaxTree::node("call", [
+  let contents = SyntaxTree::node("call", [
     SyntaxTree::leaf("core", value="getfield"),
     box_tmp,
     symbol_node("contents"),
   ])
+  let declared_type = match ctx.lookup_slot(name) {
+    Some(local_id) => ctx.slot_type(local_id)
+    None => None
+  }
+  let declared_type = match declared_type {
+    Some(_) => declared_type
+    None => closure_capture_type(name, ctx)
+  }
+  match declared_type {
+    Some(ty) if ty is @expr.Value::Sym("#convert_tmp" | "#ctor_local_value") =>
+      contents
+    Some(ty) => {
+      let contents = emit_tmp(ctx, ir, contents)
+      let type_node = compile_type_expression(ty, ctx, ir)
+      let type_arg = if type_node.head == "ssavalue" ||
+        is_valid_body_argument(ctx, type_node) {
+        type_node
+      } else {
+        emit_tmp(ctx, ir, type_node)
+      }
+      SyntaxTree::node("call", [
+        SyntaxTree::leaf("core", value="typeassert"),
+        contents,
+        type_arg,
+      ])
+    }
+    None => contents
+  }
 }
 
 ///|
@@ -1037,11 +1162,32 @@ fn compile_value(
       } else {
         let field = closure_capture_field_node(name, ctx)
         if ctx.closure_capture_fields.get(name).unwrap_or(1) == 2 {
-          SyntaxTree::node("call", [
+          let contents = SyntaxTree::node("call", [
             SyntaxTree::leaf("core", value="getfield"),
             field,
             symbol_node("contents"),
           ])
+          match closure_capture_type(name, ctx) {
+            Some(ty) if ty
+              is @expr.Value::Sym("#convert_tmp" | "#ctor_local_value") =>
+              contents
+            Some(ty) => {
+              let contents = emit_tmp(ctx, ir, contents)
+              let type_node = compile_type_expression(ty, ctx, ir)
+              let type_arg = if type_node.head == "ssavalue" ||
+                is_valid_body_argument(ctx, type_node) {
+                type_node
+              } else {
+                emit_tmp(ctx, ir, type_node)
+              }
+              SyntaxTree::node("call", [
+                SyntaxTree::leaf("core", value="typeassert"),
+                contents,
+                type_arg,
+              ])
+            }
+            None => contents
+          }
         } else {
           field
         }
@@ -1056,19 +1202,25 @@ fn compile_value(
         None
       }
     }
-    @expr.Value::Global(mod=mod_name, name~) =>
+    @expr.Value::Global(mod=mod_name, name~) => {
+      let display_name = if mod_name == ctx.module_name ||
+        mod_name == "Base" ||
+        mod_name == "Core" {
+        name
+      } else {
+        mod_name + "." + name
+      }
+      let tree = SyntaxTree::leaf("globalref", value=display_name)
       Some(
-        SyntaxTree::leaf(
-          "globalref",
-          value=if mod_name == ctx.module_name ||
-            mod_name == "Base" ||
-            mod_name == "Core" {
-            name
-          } else {
-            mod_name + "." + name
-          },
-        ),
+        if mod_name != "Base" &&
+          mod_name != "Core" &&
+          mod_name != ctx.module_name {
+          tree.with_global_module("TestMod." + mod_name)
+        } else {
+          tree
+        },
       )
+    }
     @expr.Value::Sym(name) => {
       let known_capture = ctx.captured_indices.get(name)
       let local_id = if known_capture is Some(_) {
@@ -1099,6 +1251,7 @@ fn compile_value(
       let node = match local_id {
         Some(id) => {
           ctx.mark_slot_read(id)
+          ctx.mark_codeinfo_slot_read(id)
           ctx.slot_ref(name, id)
         }
         None =>
@@ -1407,6 +1560,10 @@ fn compile_expr(
           sig, body, value, ctx, ir, needs_value, in_tail_pos,
         )
       } else {
+        match function_name(sig) {
+          Some(binding_name) => ctx.note_codeinfo_function_binding(binding_name)
+          None => ()
+        }
         compile_function_definition(
           sig,
           body,
@@ -1698,14 +1855,18 @@ fn compile_expr(
         needs_value,
         in_tail_pos,
       )
-    @expr.Value::Expr(head="copyast_inert", args=[@expr.Value::Sym(text)]) =>
+    @expr.Value::Expr(head="copyast_inert", args=[quoted]) => {
+      let text = legacy_quote_repr(quoted)
+      let inert = SyntaxTree::leaf("inert", value=text)
+      inert.literal = Some(quoted)
       finish_value_expression(
-        SyntaxTree::node("copyast", [SyntaxTree::leaf("inert", value=text)]),
+        SyntaxTree::node("copyast", [inert]),
         ctx,
         ir,
         needs_value,
         in_tail_pos,
       )
+    }
     @expr.Value::Expr(head="quote", args=quote_children) =>
       if quote_children.length() == 1 {
         compile_quote(quote_children[0], ctx, ir, needs_value, in_tail_pos)
@@ -3003,6 +3164,7 @@ fn compile_assignment(
       )
     }
     @expr.Value::Sym(name) if ctx.closure_capture_fields.contains(name) => {
+      ctx.note_codeinfo_assignment_for_name(name)
       let rhs_value = compile_value(rhs, ctx, ir, true, false).unwrap_or(
         SyntaxTree::leaf("nothing"),
       )
@@ -3151,6 +3313,10 @@ fn compile_unionall_assignment(
         let slot = ctx.slot_ref(param_name, id)
         ir.statements.push(SyntaxTree::node("=", [slot, typevar]))
         ctx.mark_slot_defined(id)
+        ctx.bindings.add_assign(ctx.binding_id_for_slot(id))
+        // 该 TypeVar 槽随后会进入 apply_type/UnionAll；只补 BindingInfo
+        // 的 CodeInfo read 证据，不改变黄金 IR 打印使用的 slot_read。
+        ctx.mark_binding_read_for_slot(id)
         ctx.set_typevar_value(param_name, slot)
         parameter_nodes.push(slot)
       }
@@ -3362,6 +3528,7 @@ fn compile_captured_assignment(
   in_tail_pos : Bool,
   preserved_value~ : SyntaxTree? = None,
 ) -> SyntaxTree? {
+  ctx.note_codeinfo_assignment_for_name(name)
   let index = ctx.capture_slot(name)
   let box = SyntaxTree::leaf("captured_local", value=index.to_string())
   let rhs_arg = match preserved_value {
@@ -3406,6 +3573,7 @@ fn compile_local_assignment(
   needs_value : Bool,
   in_tail_pos : Bool,
 ) -> SyntaxTree? {
+  ctx.note_codeinfo_source_assignment(id)
   let compiled_rhs = match compile_value(rhs, ctx, ir, true, false) {
     Some(node) => node
     None => SyntaxTree::leaf("nothing")
@@ -3467,15 +3635,28 @@ fn compile_local_assignment_with_type(
     }
   } else {
     let rhs_node = emit_tmp(ctx, ir, compiled_rhs)
-    let assigned = convert_typed_rhs_with_type(rhs_node, type_arg, ctx, ir)
-    if ctx.closure_capture_fields.contains(name) &&
-      ctx.closure_capture_fields.get(name).unwrap_or(1) == 2 {
-      let box = emit_tmp(ctx, ir, closure_capture_field_node(name, ctx))
-      ir.statements.push(
-        core_call("setfield!", [box, symbol_node("contents"), assigned]),
-      )
+    let captured_field = ctx.closure_capture_fields.contains(name) &&
+      ctx.closure_capture_fields.get(name).unwrap_or(1) == 2
+    let boxed_local = ctx.closure_boxed_ids.get(id).unwrap_or(false)
+    let box = if captured_field {
+      Some(emit_tmp(ctx, ir, closure_capture_field_node(name, ctx)))
+    } else if boxed_local {
+      Some(emit_tmp(ctx, ir, slot))
     } else {
-      ir.statements.push(SyntaxTree::node("=", [slot, assigned]))
+      None
+    }
+    let type_arg = if box.is_some() && type_arg.head != "ssavalue" {
+      emit_tmp(ctx, ir, type_arg)
+    } else {
+      type_arg
+    }
+    let assigned = convert_typed_rhs_with_type(rhs_node, type_arg, ctx, ir)
+    match box {
+      Some(box_tmp) =>
+        ir.statements.push(
+          core_call("setfield!", [box_tmp, symbol_node("contents"), assigned]),
+        )
+      None => ir.statements.push(SyntaxTree::node("=", [slot, assigned]))
     }
     ctx.mark_slot_defined(id)
     None
@@ -3743,6 +3924,19 @@ fn compile_let(
   collect_local_names(body, body_local_names)
   let mut body_locals_ready = false
   let body_assigned = assigned_before_branch(body)
+  let body_capture_assigned : Array[String] = []
+  collect_nested_closure_assigned_names(body, body_capture_assigned)
+  for name in body_capture_assigned {
+    if !early_box_names.contains(name) {
+      early_box_names.push(name)
+    }
+  }
+  for name in early_box_names {
+    match ctx.lookup_slot(name) {
+      Some(id) => ctx.closure_boxed_ids.set(id, true)
+      None => ()
+    }
+  }
   let prepare_body_locals = fn() -> Unit {
     if body_locals_ready {
       return
@@ -3758,6 +3952,11 @@ fn compile_let(
       }
     }
   }
+  if let_binding_has_typed_assignment(body) {
+    predeclare_let_capture_boxes(body, ctx)
+  }
+  let typed_assignment_names : Array[String] = []
+  collect_typed_assignment_names(body, typed_assignment_names)
   match bindings {
     @expr.Value::Expr(head="block", args~) =>
       for binding in args {
@@ -3769,6 +3968,7 @@ fn compile_let(
           box_bindings,
           capture_boxes,
           early_box_names~,
+          typed_assignment_names~,
         )
       }
     _ =>
@@ -3780,6 +3980,7 @@ fn compile_let(
         box_bindings,
         capture_boxes,
         early_box_names~,
+        typed_assignment_names~,
       )
   }
   prepare_body_locals()
@@ -3861,6 +4062,7 @@ fn compile_let_binding(
   box_bindings : Bool,
   capture_boxes : Bool,
   early_box_names~ : Array[String] = [],
+  typed_assignment_names~ : Array[String] = [],
 ) -> Unit {
   if is_function_definition(binding) {
     let (sig, body) = match binding {
@@ -3891,11 +4093,16 @@ fn compile_let_binding(
         return
       }
       // 普通 let 绑定先求值 RHS，再创建本次绑定的新作用域。
+      // 被后续闭包赋值的 typed local 例外：Box 必须先存在，RHS 经
+      // convert_for_type_decl 后写入 contents。
       let compiled_rhs = match compile_value(rhs, ctx, ir, true, false) {
         Some(node) => node
         None => SyntaxTree::leaf("nothing")
       }
       let result = emit_tmp(ctx, ir, compiled_rhs)
+      // expand_let 先物化 RHS，再进入绑定的 scope_block；scope 入口的
+      // `local` 对所有 is_boxed 绑定统一执行 Box，然后才赋值。
+      initialize_typed_capture_boxes(typed_assignment_names, ctx, ir)
       match lhs {
         @expr.Value::Expr(head="tuple", args=items) =>
           if tuple_has_parameters(items) {
@@ -3969,9 +4176,14 @@ fn compile_let_binding(
               if !ctx.let_binding_ids.contains(id) {
                 ctx.let_binding_ids.push(id)
               }
+              ctx.note_codeinfo_source_assignment(id)
               match lhs {
                 @expr.Value::Expr(head="::", args=[_, ty]) => {
                   ctx.set_slot_type(id, ty)
+                  // 与 analyze_variables! 对 `(decl x T)` 的遍历一致：
+                  // 类型声明本身读取被声明的绑定；预声明尚未覆盖此 let
+                  // binding 时，在这里补记到同一个 BindingId。
+                  ctx.mark_binding_read_for_slot(id)
                   prepare_body_locals()
                   let type_node = compile_type_expression(ty, ctx, ir)
                   let type_arg = if type_node.head == "ssavalue" ||
@@ -3983,9 +4195,20 @@ fn compile_let_binding(
                   let assigned = convert_typed_rhs_with_type(
                     result, type_arg, ctx, ir,
                   )
-                  ir.statements.push(
-                    SyntaxTree::node("=", [ctx.slot_ref(name, id), assigned]),
-                  )
+                  if ctx.closure_boxed_ids.get(id).unwrap_or(false) {
+                    let box = emit_tmp(ctx, ir, ctx.slot_ref(name, id))
+                    ir.statements.push(
+                      core_call("setfield!", [
+                        box,
+                        symbol_node("contents"),
+                        assigned,
+                      ]),
+                    )
+                  } else {
+                    ir.statements.push(
+                      SyntaxTree::node("=", [ctx.slot_ref(name, id), assigned]),
+                    )
+                  }
                   ctx.mark_slot_defined(id)
                 }
                 _ => {
@@ -4045,6 +4268,7 @@ fn compile_let_function_binding(
   ir : LinearIR,
 ) -> Unit {
   let name = function_name(sig).unwrap_or("#function")
+  let function_slot_before = ctx.lookup_slot(name)
   let type_name = next_named_closure_type_name(name, ctx)
   let capture_names = closure_capture_candidates(sig, body, ctx)
   prepare_function_closure_captures(capture_names, body, ctx, ir)
@@ -4062,6 +4286,16 @@ fn compile_let_function_binding(
       capture_names~,
     ),
   )
+  // 前向函数可能在声明语句执行到此处时才完成槽创建；若编译前已有
+  // 同名槽，则后续 argmap 副本不能取代原函数绑定。
+  match function_slot_before {
+    Some(id) => {
+      ctx.slot_function_binding.set(id, true)
+      ctx.note_codeinfo_source_assignment(id)
+      ctx.mark_binding_read_for_slot(id)
+    }
+    None => ctx.note_codeinfo_function_binding(name)
+  }
 }
 
 ///|
@@ -4086,6 +4320,7 @@ fn compile_local_declarations(
             @expr.Value::Expr(head="::", args=[@expr.Value::Sym(name), ty]) =>
               match ctx.lookup_slot(name) {
                 Some(id) => {
+                  ctx.note_codeinfo_source_assignment(id)
                   let compiled_rhs = compile_value(rhs, ctx, ir, true, false).unwrap_or(
                     SyntaxTree::leaf("nothing"),
                   )
@@ -4117,6 +4352,7 @@ fn compile_local_declarations(
             @expr.Value::Sym(name) =>
               match ctx.lookup_slot(name) {
                 Some(id) => {
+                  ctx.note_codeinfo_source_assignment(id)
                   let compiled = compile_value(rhs, ctx, ir, true, false).unwrap_or(
                     SyntaxTree::leaf("nothing"),
                   )
@@ -4273,6 +4509,7 @@ fn compile_const_assignment(
         ir,
         slot_name="",
       )
+      ctx.mark_binding_read_for_slot(slot_id_of(converted))
       let converted_ssa = emit_tmp(ctx, ir, converted)
       ignore(
         emit_tmp(
@@ -4639,6 +4876,68 @@ fn eval_template(value : @expr.Value) -> SyntaxTree {
 }
 
 ///|
+/// `syntaxinert` 在线性 IR 中保留源码模板树；进入 Core.CodeInfo 时，
+/// Julia 已把它转换为 Base.Syntax 对象。运行时文本采用相同的 S 表达式
+/// 形状，但全局函数名使用 oracle 中完整的 JuliaLowering 模块限定。
+fn syntax_template_runtime_value(template : SyntaxTree) -> SyntaxTree {
+  let text = syntax_template_repr(template)
+  SyntaxTree::node("syntaxinert", [template]).with_runtime_value(
+    "Base.Syntax", text,
+  )
+}
+
+///|
+fn syntax_template_repr(tree : SyntaxTree) -> String {
+  match tree.head {
+    "syntaxsymbol" | "identifier" => tree.value_option()
+    "value" =>
+      match tree.literal_value() {
+        Some(value) => legacy_quote_repr(value)
+        None => tree.value_option()
+      }
+    "globalref" => prefix_julia_lowering_global(tree.value_option())
+    "inert" => {
+      let inner = match tree.literal_value() {
+        Some(value) => legacy_quote_repr(value)
+        None => {
+          let children = tree.children()
+          if children.is_empty() {
+            tree.value_option()
+          } else {
+            syntax_template_repr(children[0])
+          }
+        }
+      }
+      "(inert " + inner + ")"
+    }
+    "core" => "Core." + tree.value_option()
+    "top" => tree.value_option()
+    "nothing" => "nothing"
+    _ => {
+      let children = tree.children()
+      if children.is_empty() {
+        tree.head
+      } else {
+        let parts = [tree.head]
+        for child in children {
+          parts.push(syntax_template_repr(child))
+        }
+        "(" + parts.join(" ") + ")"
+      }
+    }
+  }
+}
+
+///|
+fn prefix_julia_lowering_global(name : String) -> String {
+  if name.has_prefix("JuliaLowering.") {
+    "Main." + name
+  } else {
+    name
+  }
+}
+
+///|
 fn eval_template_depth(value : @expr.Value, quote_depth : Int32) -> SyntaxTree {
   match value {
     @expr.Value::Expr(head="$", args=[inner]) if quote_depth == 0 =>
@@ -4747,21 +5046,18 @@ fn compile_at_eval(
   }
   let vals_outer = emit_tmp(ctx, ir, core_call("svec", interpolation_svecs))
   let template = eval_template(quoted)
-  let interpolate_name = if ctx.flisp_compat {
-    "Main.JuliaLowering.interpolate_syntax"
-  } else {
-    "JuliaLowering.interpolate_syntax"
-  }
   let interpolated = emit_tmp(
     ctx,
     ir,
-    SyntaxTree::node("call", [
-      SyntaxTree::leaf("globalref", value=interpolate_name),
-      SyntaxTree::node("syntaxinert", [template]),
+    julia_lowering_call(ctx, "interpolate_syntax", [
+      syntax_template_runtime_value(template),
       vals_outer,
     ]),
   )
-  let context = SyntaxTree::leaf("value", value="SyntaxContext(#=omitted=#)")
+  let context = SyntaxTree::leaf("value", value="SyntaxContext(#=omitted=#)").with_runtime_value(
+    "SyntaxContext",
+    "[SL(Main." + ctx.module_name + ",,*),]",
+  )
   let filled = emit_tmp(
     ctx,
     ir,
@@ -4769,13 +5065,17 @@ fn compile_at_eval(
       SyntaxTree::leaf(
         "globalref",
         value="Base.JuliaLowering._eval_fill_context",
+      ).with_runtime_value(
+        "typeof(Base.JuliaLowering._eval_fill_context)", "Base.JuliaLowering._eval_fill_context",
       ),
       interpolated,
       context,
     ]),
   )
   let hook = SyntaxTree::node("call", [
-    SyntaxTree::leaf("globalref", value="Base.JuliaLowering.at_eval_hook"),
+    SyntaxTree::leaf("globalref", value="Base.JuliaLowering.at_eval_hook").with_runtime_value(
+      "typeof(Base.JuliaLowering.at_eval_hook)", "Base.JuliaLowering.at_eval_hook",
+    ),
     module_node,
     filled,
   ])
@@ -4786,9 +5086,11 @@ fn compile_at_eval(
   }
   if !needs_value && !in_tail_pos {
     // _at_eval_code 的 block 最后一个表达式是 eval_result。
+    ctx.mark_binding_read_for_slot(eval_result_id)
     ignore(emit_tmp(ctx, ir, eval_result))
   }
   if in_tail_pos {
+    ctx.mark_binding_read_for_slot(eval_result_id)
     emit_return_value(ctx, ir, eval_result)
     None
   } else if needs_value {
@@ -5350,7 +5652,7 @@ fn compile_symbolic_block(
   }
   let end_label = ctx.fresh_label()
   let result = if needs_value || in_tail_pos {
-    let slot = ctx.new_named_internal_slot("")
+    let slot = ctx.new_late_internal_slot()
     if ctx.in_function_method {
       ctx.mark_slot_tail_temp(slot_id_of(slot))
     }
@@ -5680,7 +5982,9 @@ fn compile_doc_macro(
     ctx,
     ir,
     SyntaxTree::node("call", [
-      SyntaxTree::leaf("globalref", value="Base.Docs.Binding"),
+      SyntaxTree::leaf("globalref", value="Base.Docs.Binding").with_runtime_value(
+        "DataType", "Base.Docs.Binding",
+      ),
       SyntaxTree::leaf("value", value=ctx.module_name),
       symbol_node(target_name),
     ]),
@@ -5703,7 +6007,9 @@ fn compile_doc_macro(
       ctx,
       ir,
       SyntaxTree::node("call", [
-        SyntaxTree::leaf("globalref", value="Base.Docs.doc!"),
+        SyntaxTree::leaf("globalref", value="Base.Docs.doc!").with_runtime_value(
+          "typeof(Base.Docs.doc!)", "Base.Docs.doc!",
+        ),
         SyntaxTree::leaf("value", value=ctx.module_name),
         binding,
         docstr,
@@ -5770,7 +6076,9 @@ fn compile_doc_identifier(
     ctx,
     ir,
     SyntaxTree::node("call", [
-      SyntaxTree::leaf("globalref", value="Base.Docs.Binding"),
+      SyntaxTree::leaf("globalref", value="Base.Docs.Binding").with_runtime_value(
+        "DataType", "Base.Docs.Binding",
+      ),
       SyntaxTree::leaf("value", value=ctx.module_name),
       symbol_node(name),
     ]),
@@ -5782,7 +6090,9 @@ fn compile_doc_identifier(
     ctx,
     ir,
     SyntaxTree::node("call", [
-      SyntaxTree::leaf("globalref", value="Base.Docs.doc!"),
+      SyntaxTree::leaf("globalref", value="Base.Docs.doc!").with_runtime_value(
+        "typeof(Base.Docs.doc!)", "Base.Docs.doc!",
+      ),
       SyntaxTree::leaf("value", value=ctx.module_name),
       binding,
       docstr,
@@ -5816,7 +6126,9 @@ fn compile_doc_multiple_bindings(
       ctx,
       ir,
       SyntaxTree::node("call", [
-        SyntaxTree::leaf("globalref", value="Base.Docs.Binding"),
+        SyntaxTree::leaf("globalref", value="Base.Docs.Binding").with_runtime_value(
+          "DataType", "Base.Docs.Binding",
+        ),
         SyntaxTree::leaf("value", value=ctx.module_name),
         symbol_node(name),
       ]),
@@ -5936,7 +6248,9 @@ fn compile_doc_string(
         ctx,
         ir,
         SyntaxTree::node("call", [
-          SyntaxTree::leaf("globalref", value="Core.svec"),
+          SyntaxTree::leaf("globalref", value="Core.svec").with_runtime_value(
+            "typeof(Core.svec)", "Core.svec",
+          ),
           SyntaxTree::leaf("value", value=json_quote(text)),
         ]),
       )
@@ -5950,7 +6264,9 @@ fn compile_doc_string(
         ctx,
         ir,
         SyntaxTree::node("call", [
-          SyntaxTree::leaf("globalref", value="Base.Docs.docstr"),
+          SyntaxTree::leaf("globalref", value="Base.Docs.docstr").with_runtime_value(
+            "typeof(Base.Docs.docstr)", "Base.Docs.docstr",
+          ),
           svec,
           metadata,
         ]),
@@ -6013,7 +6329,9 @@ fn compile_doc_string(
     ctx,
     ir,
     SyntaxTree::node("call", [
-      SyntaxTree::leaf("globalref", value="Base.Docs.docstr"),
+      SyntaxTree::leaf("globalref", value="Base.Docs.docstr").with_runtime_value(
+        "typeof(Base.Docs.docstr)", "Base.Docs.docstr",
+      ),
       svec,
       metadata,
     ]),
@@ -6174,7 +6492,9 @@ fn doc_metadata_dict(
           ctx,
           ir,
           SyntaxTree::node("call", [
-            SyntaxTree::leaf("top", value="Pair{Symbol, Any}"),
+            SyntaxTree::leaf("top", value="Pair{Symbol, Any}").with_runtime_value(
+              "DataType", "Pair{Symbol, Any}",
+            ),
             symbol_node(name),
             SyntaxTree::leaf("value", value=json_quote(text)),
           ]),
@@ -6186,7 +6506,12 @@ fn doc_metadata_dict(
       ir,
       SyntaxTree::node(
         "call",
-        [SyntaxTree::leaf("top", value="Dict{Symbol, Any}"), ..pairs],
+        [
+          SyntaxTree::leaf("top", value="Dict{Symbol, Any}").with_runtime_value(
+            "DataType", "Dict{Symbol, Any}",
+          ),
+          ..pairs,
+        ],
       ),
     )
     fields_pair = Some(
@@ -6194,24 +6519,41 @@ fn doc_metadata_dict(
         ctx,
         ir,
         SyntaxTree::node("call", [
-          SyntaxTree::leaf("top", value="Pair"),
+          SyntaxTree::leaf("top", value="Pair").with_runtime_value(
+            "UnionAll", "Pair",
+          ),
           symbol_node("fields"),
           fields_dict,
         ]),
       ),
     )
   }
-  let path_pair = ":path => " + json_quote(ctx.source_filename)
-  let line_pair = ":linenumber => " + ctx.source_first_line.to_string()
+  let path_text = json_quote(ctx.source_filename)
+  let path_pair = doc_metadata_pair(
+    "Pair{Symbol, String}",
+    ":path => " + path_text,
+  )
+  let line_text = ctx.source_first_line.to_string()
+  let line_pair = doc_metadata_pair(
+    "Pair{Symbol, Int64}",
+    ":linenumber => " + line_text,
+  )
+  let module_pair = doc_metadata_pair(
+    "Pair{Symbol, Module}",
+    ":module => " + ctx.module_name,
+    repr=":module => Main." + ctx.module_name,
+  )
   if fields_pair is None {
     emit_tmp(
       ctx,
       ir,
       SyntaxTree::node("call", [
-        SyntaxTree::leaf("top", value="Dict{Symbol, Any}"),
-        SyntaxTree::leaf("value", value=path_pair),
-        SyntaxTree::leaf("value", value=line_pair),
-        SyntaxTree::leaf("value", value=":module => " + ctx.module_name),
+        SyntaxTree::leaf("top", value="Dict{Symbol, Any}").with_runtime_value(
+          "DataType", "Dict{Symbol, Any}",
+        ),
+        path_pair,
+        line_pair,
+        module_pair,
       ]),
     )
   } else {
@@ -6219,14 +6561,27 @@ fn doc_metadata_dict(
       ctx,
       ir,
       SyntaxTree::node("call", [
-        SyntaxTree::leaf("top", value="Dict{Symbol, Any}"),
-        SyntaxTree::leaf("value", value=path_pair),
-        SyntaxTree::leaf("value", value=line_pair),
-        SyntaxTree::leaf("value", value=":module => " + ctx.module_name),
+        SyntaxTree::leaf("top", value="Dict{Symbol, Any}").with_runtime_value(
+          "DataType", "Dict{Symbol, Any}",
+        ),
+        path_pair,
+        line_pair,
+        module_pair,
         fields_pair.unwrap_or(SyntaxTree::leaf("nothing")),
       ]),
     )
   }
+}
+
+///|
+/// 文档元数据的 Pair 参数在线性 IR 中仍显示为 `:key => value`，但在
+/// Core.CodeInfo 中是已经求值的 Pair 对象。仅附加 CodeInfo 运行时表示。
+fn doc_metadata_pair(
+  ty : String,
+  text : String,
+  repr~ : String = text,
+) -> SyntaxTree {
+  SyntaxTree::leaf("value", value=text).with_runtime_value(ty, repr)
 }
 
 ///|
@@ -6460,10 +6815,13 @@ fn compile_aliasscope(
   ir.statements.push(SyntaxTree::node("=", [slot, value]))
   ctx.mark_slot_defined(slot_id_of(slot))
   ir.statements.push(SyntaxTree::leaf("popaliasscope"))
+  let slot_id = slot_id_of(slot)
   if in_tail_pos {
+    ctx.mark_binding_read_for_slot(slot_id)
     emit_return_value(ctx, ir, slot)
     None
   } else if needs_value {
+    ctx.mark_binding_read_for_slot(slot_id)
     Some(slot)
   } else {
     None

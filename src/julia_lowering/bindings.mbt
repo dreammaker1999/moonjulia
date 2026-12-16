@@ -29,11 +29,14 @@ pub(all) struct LambdaBindings {
 /// JuliaLowering `Bindings`：按 BindingId 保存元数据。
 pub(all) struct Bindings {
   info : Array[BindingInfo]
+  // CodeInfo Slot flags 需要源码层面的赋值次数。现有 is_assigned 同时
+  // 服务 lowering 的 argmap/newvar 决策，不能直接用运行时写槽次数替代。
+  codeinfo_assignments : Map[Int32, Int32]
 }
 
 ///|
 pub fn Bindings::new() -> Bindings {
-  { info: [], }
+  { info: [], codeinfo_assignments: Map([]), }
 }
 
 ///|
@@ -88,4 +91,16 @@ fn Bindings::add_assign(self : Bindings, id : Int32) -> Unit {
     }
     None => ()
   }
+}
+
+///|
+/// 记录一条真正的源码赋值；Box 初始化、argmap 复制等编译器写槽不在此列。
+fn Bindings::note_codeinfo_assignment(self : Bindings, id : Int32) -> Unit {
+  let count = self.codeinfo_assignments.get(id).unwrap_or(0)
+  self.codeinfo_assignments.set(id, count + 1)
+}
+
+///|
+fn Bindings::codeinfo_assignment_count(self : Bindings, id : Int32) -> Int32 {
+  self.codeinfo_assignments.get(id).unwrap_or(0)
 }

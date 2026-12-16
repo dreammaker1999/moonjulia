@@ -882,13 +882,11 @@ fn quoted_generator_func(
     @expr.Value::Sym("#unused#"),
   ])
   let quoted = match body {
-    @expr.Value::Expr(head="quote", args=[inner]) => legacy_quote_repr(inner)
-    @expr.Value::Quote(inner) => legacy_quote_repr(inner)
-    _ => legacy_quote_repr(body)
+    @expr.Value::Expr(head="quote", args=[inner]) => inner
+    @expr.Value::Quote(inner) => inner
+    _ => body
   }
-  let copy_body = @expr.Value::Expr(head="copyast_inert", args=[
-    @expr.Value::Sym(quoted),
-  ])
+  let copy_body = @expr.Value::Expr(head="copyast_inert", args=[quoted])
   ignore(
     compile_single_method(
       sig,

@@ -50,6 +50,7 @@ pub(all) struct BindingInfo {
 
 pub(all) struct Bindings {
   info : Array[BindingInfo]
+  codeinfo_assignments : Map[Int32, Int32]
 }
 pub fn Bindings::new() -> Self
 
@@ -87,8 +88,18 @@ pub(all) struct LinearIR {
   mut code_info : Bool
   mut slot_header : String
   mut source_location : Int32
+  mut slot_infos : Array[SlotInfo]
+  mut slot_id_mapping : Array[Int32]
+  mut binding_slot_mapping : Map[Int32, Int32]
+  mut isva : Bool
+  mut module_name : String
 }
+pub fn LinearIR::binding_slot_mapping(Self) -> Map[Int32, Int32]
+pub fn LinearIR::is_vararg(Self) -> Bool
+pub fn LinearIR::module_name(Self) -> String
 pub fn LinearIR::new() -> Self
+pub fn LinearIR::slot_id_mapping(Self) -> Array[Int32]
+pub fn LinearIR::slot_infos(Self) -> Array[SlotInfo]
 pub fn LinearIR::statements(Self) -> Array[SyntaxTree]
 
 pub(all) struct LinearStatement {
@@ -96,8 +107,9 @@ pub(all) struct LinearStatement {
 }
 
 pub struct LoweringContext {
+  context_id : Int32
   module_name : String
-  bindings : Bindings
+  mut bindings : Bindings
   lambda_bindings : LambdaBindings
   slot_binding_ids : Map[Int32, Int32]
   binding_slot_ids : Map[Int32, Int32]
@@ -109,6 +121,7 @@ pub struct LoweringContext {
   slot_ssa_binding : Map[Int32, Bool]
   slot_types : Map[Int32, @expr.Value]
   slot_read : Map[Int32, Bool]
+  slot_codeinfo_read : Map[Int32, Bool]
   slot_assignment_count : Map[Int32, Int32]
   slot_argument : Map[Int32, Bool]
   slot_is_remapped_argument : Map[Int32, Bool]
@@ -116,6 +129,8 @@ pub struct LoweringContext {
   slot_nospecialize : Map[Int32, Bool]
   slot_called : Map[Int32, Bool]
   slot_internal : Map[Int32, Bool]
+  slot_late_internal : Map[Int32, Bool]
+  slot_function_binding : Map[Int32, Bool]
   slot_argument_order : Array[Int32]
   slot_display_ids : Map[Int32, Int32]
   static_parameters : Map[String, Int32]
@@ -209,6 +224,25 @@ pub fn LoweringDiagnostic::line(Self) -> Int32
 pub fn LoweringDiagnostic::message(Self) -> String
 pub fn LoweringDiagnostic::target_kind(Self) -> String
 
+pub(all) struct SlotInfo {
+  name : String
+  is_argument : Bool
+  is_read : Bool
+  is_single_assign : Bool
+  is_called : Bool
+  is_nospecialize : Bool
+  is_late_internal : Bool
+  is_captured : Bool
+}
+pub fn SlotInfo::is_argument(Self) -> Bool
+pub fn SlotInfo::is_called(Self) -> Bool
+pub fn SlotInfo::is_captured(Self) -> Bool
+pub fn SlotInfo::is_late_internal(Self) -> Bool
+pub fn SlotInfo::is_nospecialize(Self) -> Bool
+pub fn SlotInfo::is_read(Self) -> Bool
+pub fn SlotInfo::is_single_assign(Self) -> Bool
+pub fn SlotInfo::name(Self) -> String
+
 type StaticMacro
 
 pub struct StaticMacroEnvironment {
@@ -226,14 +260,30 @@ pub(all) struct SyntaxTree {
   children : Array[SyntaxTree]?
   code_info : LinearIR?
   binding_id : Int32
+  mut literal : @expr.Value?
+  runtime_type : String?
+  runtime_text : String?
+  runtime_quoted : Bool
+  global_module : String?
+  runtime_symbol : Bool
 }
 pub fn SyntaxTree::children(Self) -> Array[Self]
 pub fn SyntaxTree::code_info(LinearIR) -> Self
+pub fn SyntaxTree::code_info_value(Self) -> LinearIR?
+pub fn SyntaxTree::global_module(Self) -> String?
 pub fn SyntaxTree::head(Self) -> String
+pub fn SyntaxTree::is_runtime_symbol(Self) -> Bool
 pub fn SyntaxTree::labeled_node(String, String, Array[Self]) -> Self
 pub fn SyntaxTree::leaf(String, value? : String) -> Self
+pub fn SyntaxTree::literal_value(Self) -> @expr.Value?
 pub fn SyntaxTree::node(String, Array[Self]) -> Self
 pub fn SyntaxTree::opaque_code_info(LinearIR) -> Self
+pub fn SyntaxTree::runtime_value(Self) -> (String, String, Bool)?
+pub fn SyntaxTree::slot_binding_id(Self) -> Int32
+pub fn SyntaxTree::value_option(Self) -> String
+pub fn SyntaxTree::with_global_module(Self, String) -> Self
+pub fn SyntaxTree::with_runtime_symbol(Self) -> Self
+pub fn SyntaxTree::with_runtime_value(Self, String, String, quoted? : Bool) -> Self
 
 type TypegroupEntry
 

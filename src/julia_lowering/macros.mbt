@@ -207,9 +207,8 @@ fn compile_macro_quote(
   let vals = emit_tmp(ctx, ir, core_call("svec", interpolations))
   let vals_outer = emit_tmp(ctx, ir, core_call("svec", [vals]))
   let template = eval_template(quoted)
-  let call = SyntaxTree::node("call", [
-    SyntaxTree::leaf("globalref", value="JuliaLowering.interpolate_syntax"),
-    SyntaxTree::node("syntaxinert", [template]),
+  let call = julia_lowering_call(ctx, "interpolate_syntax", [
+    syntax_template_runtime_value(template),
     vals_outer,
   ])
   if in_tail_pos {

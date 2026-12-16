@@ -84,7 +84,7 @@ fn compile_try_catch(
   let catch_label = ctx.fresh_label()
   let end_label = if !in_tail_pos { Some(ctx.fresh_label()) } else { None }
   let result_slot = if needs_value && !in_tail_pos {
-    Some(ctx.new_internal_slot())
+    Some(ctx.new_late_internal_slot())
   } else {
     None
   }
@@ -186,7 +186,7 @@ fn compile_try_finally(
   let catch_label = ctx.fresh_label()
   let end_label = ctx.fresh_label()
   let result_slot = if needs_value && !in_tail_pos {
-    Some(ctx.new_internal_slot())
+    Some(ctx.new_late_internal_slot())
   } else {
     None
   }
@@ -196,7 +196,7 @@ fn compile_try_finally(
     SyntaxTree::labeled_node("enter", catch_label.to_string(), []),
   )
   ctx.handler_tokens.push(handler)
-  let tagvar = ctx.new_internal_slot()
+  let tagvar = ctx.new_late_internal_slot()
   let tag_id = slot_id_of(tagvar)
   ir.statements.push(
     SyntaxTree::node("=", [tagvar, SyntaxTree::leaf("value", value="-1")]),

@@ -17,9 +17,13 @@ pub struct FinallyFrame {
 ///|
 /// 一个 lambda/toplevel thunk 的绑定表。当前阶段记录 slot 名、定义状态和
 /// let 硬作用域；后续 scope/binding analysis 会补充捕获与 single-assign 信息。
+let next_lowering_context_id : Ref[Int32] = Ref::new(0)
+
+///|
 pub struct LoweringContext {
+  context_id : Int32
   module_name : String
-  bindings : Bindings
+  mut bindings : Bindings
   lambda_bindings : LambdaBindings
   // slot 创建顺序中的原始 ID 与 BindingId 一一对应；当前两者数值相同，
   // 但语义分离，后续作用域预声明可以先分配 BindingId 再创建 slot。
@@ -34,6 +38,9 @@ pub struct LoweringContext {
   slot_ssa_binding : Map[Int32, Bool]
   slot_types : Map[Int32, @expr.Value]
   slot_read : Map[Int32, Bool]
+  // 与 slot_read 分离：后者包含闭包物化、argmap 复制等编译器读取，
+  // 仍用于 lowering 文本；CodeInfo 的 is_read 只取源码表达式读取。
+  slot_codeinfo_read : Map[Int32, Bool]
   slot_assignment_count : Map[Int32, Int32]
   slot_argument : Map[Int32, Bool]
   slot_is_remapped_argument : Map[Int32, Bool]
@@ -41,6 +48,8 @@ pub struct LoweringContext {
   slot_nospecialize : Map[Int32, Bool]
   slot_called : Map[Int32, Bool]
   slot_internal : Map[Int32, Bool]
+  slot_late_internal : Map[Int32, Bool]
+  slot_function_binding : Map[Int32, Bool]
   slot_argument_order : Array[Int32]
   slot_display_ids : Map[Int32, Int32]
   static_parameters : Map[String, Int32]
@@ -142,7 +151,9 @@ pub struct LoweringContext {
 pub fn LoweringContext::new(
   module_name~ : String = "TestMod",
 ) -> LoweringContext {
+  next_lowering_context_id.val += 1
   {
+    context_id: next_lowering_context_id.val,
     module_name,
     bindings: Bindings::new(),
     lambda_bindings: { self_id: 0, scope_id: 1, locals_capt: Map([]), },
@@ -156,6 +167,7 @@ pub fn LoweringContext::new(
     slot_ssa_binding: Map([]),
     slot_types: Map([]),
     slot_read: Map([]),
+    slot_codeinfo_read: Map([]),
     slot_assignment_count: Map([]),
     slot_argument: Map([]),
     slot_is_remapped_argument: Map([]),
@@ -163,6 +175,8 @@ pub fn LoweringContext::new(
     slot_nospecialize: Map([]),
     slot_called: Map([]),
     slot_internal: Map([]),
+    slot_late_internal: Map([]),
+    slot_function_binding: Map([]),
     slot_argument_order: [],
     slot_display_ids: Map([]),
     static_parameters: Map([]),
@@ -419,6 +433,16 @@ fn LoweringContext::new_internal_slot(self : LoweringContext) -> SyntaxTree {
 }
 
 ///|
+/// linear_ir 阶段才创建的结果/保存槽不会再经过 scope analyze_variables!。
+fn LoweringContext::new_late_internal_slot(
+  self : LoweringContext,
+) -> SyntaxTree {
+  let slot = self.new_internal_slot()
+  self.slot_late_internal.set(slot_id_of(slot), true)
+  slot
+}
+
+///|
 fn LoweringContext::new_named_internal_slot(
   self : LoweringContext,
   name : String,
@@ -504,6 +528,17 @@ fn LoweringContext::binding_id_for_name(
   match self.lookup_slot(name) {
     Some(slot_id) => Some(self.binding_id_for_slot(slot_id))
     None => self.predeclared_binding_ids.get(name)
+  }
+}
+
+///|
+fn LoweringContext::mark_binding_read_for_slot(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  match self.binding_info_for_slot(id) {
+    Some(binding) => binding.is_read = true
+    None => ()
   }
 }
 
@@ -630,11 +665,111 @@ fn LoweringContext::mark_slot_nospecialize(
 ///|
 fn LoweringContext::mark_slot_read(self : LoweringContext, id : Int32) -> Unit {
   self.slot_read.set(id, true)
+  self.slot_codeinfo_read.set(id, true)
 }
 
 ///|
-fn LoweringContext::slot_header(self : LoweringContext) -> String {
+/// 编译器生成的槽读取（例如闭包捕获物化），只用于 lowering 文本。
+fn LoweringContext::mark_compiler_slot_read(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_read.set(id, true)
+}
+
+///|
+/// 源码表达式中的 slot 读取；不包含闭包捕获物化等编译器生成读取。
+fn LoweringContext::mark_codeinfo_slot_read(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  self.slot_read.set(id, true)
+  self.slot_codeinfo_read.set(id, true)
+  self.mark_binding_read_for_slot(id)
+  if self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+    match self.slot_remap_origin.get(id) {
+      Some(origin) if origin != id => {
+        self.slot_codeinfo_read.set(origin, true)
+        self.mark_binding_read_for_slot(origin)
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
+/// 记录当前 lambda 中一次真正的源码赋值，并同步到 argmap 前的原参数。
+fn LoweringContext::note_codeinfo_source_assignment(
+  self : LoweringContext,
+  id : Int32,
+) -> Unit {
+  if self.slot_is_remapped_argument.get(id).unwrap_or(false) {
+    match self.slot_remap_origin.get(id) {
+      Some(origin) if origin != id =>
+        self.bindings.note_codeinfo_assignment(self.binding_id_for_slot(origin))
+      _ => self.bindings.note_codeinfo_assignment(self.binding_id_for_slot(id))
+    }
+  } else {
+    self.bindings.note_codeinfo_assignment(self.binding_id_for_slot(id))
+  }
+}
+
+///|
+fn LoweringContext::note_codeinfo_function_binding(
+  self : LoweringContext,
+  name : String,
+) -> Unit {
+  match self.lookup_slot(name) {
+    Some(id) => {
+      self.slot_function_binding.set(id, true)
+      self.note_codeinfo_source_assignment(id)
+      self.mark_binding_read_for_slot(id)
+    }
+    None => ()
+  }
+}
+
+///|
+fn LoweringContext::note_codeinfo_assignment_for_name(
+  self : LoweringContext,
+  name : String,
+) -> Unit {
+  // 该函数只用于已经确认的捕获赋值；即使当前 lambda 为 newvar/argmap
+  // 建了同名槽，源码 BindingId 仍属于外层 lambda。
+  if self.outer_has_slot(name) {
+    match self.outer_ctx {
+      Some(outer) =>
+        match outer.lookup_slot(name) {
+          Some(outer_id) => {
+            let target_slot = match outer.slot_remap_origin.get(outer_id) {
+              Some(origin) if outer.slot_is_remapped_argument
+                .get(outer_id)
+                .unwrap_or(false) => origin
+              _ => outer_id
+            }
+            self.bindings.note_codeinfo_assignment(
+              outer.binding_id_for_slot(target_slot),
+            )
+          }
+          None => ()
+        }
+      None => ()
+    }
+  } else {
+    match self.lookup_slot(name) {
+      Some(id) => self.note_codeinfo_source_assignment(id)
+      None => ()
+    }
+  }
+}
+
+///|
+fn LoweringContext::slot_header(
+  self : LoweringContext,
+  ir~ : LinearIR? = None,
+) -> String {
   let parts : Array[String] = []
+  let final_infos : Array[SlotInfo] = []
   let ordered_ids : Array[Int32] = []
   self.slot_display_ids.clear()
   for id in self.slot_argument_order {
@@ -931,12 +1066,75 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
       }
     }
   }
+  // typed captured local 的作用域绑定顺序为 let 绑定、函数名、普通局部；
+  // 类型转换临时槽与 undef 新槽属于线性化阶段，排在源码绑定之后。
+  let mut has_typed_capture_box = false
+  let mut has_function_binding = false
+  let mut has_convert_temp = false
+  for i in 0..<self.slots.length() {
+    let id = i + 1
+    if self.slot_function_binding.get(id).unwrap_or(false) {
+      has_function_binding = true
+    }
+    if self.slot_type_is_convert_tmp(id) {
+      has_convert_temp = true
+    }
+    if self.closure_boxed_ids.get(id).unwrap_or(false) &&
+      self.slot_type(id).is_some() {
+      has_typed_capture_box = true
+    }
+  }
+  if has_typed_capture_box && has_function_binding && has_convert_temp {
+    let source_bindings : Array[Int32] = []
+    let function_bindings : Array[Int32] = []
+    let other_locals : Array[Int32] = []
+    let convert_temps : Array[Int32] = []
+    let late_locals : Array[Int32] = []
+    for id in ordered_ids {
+      if self.slot_late_internal.get(id).unwrap_or(false) {
+        late_locals.push(id)
+      } else if self.slot_type_is_convert_tmp(id) {
+        convert_temps.push(id)
+      } else if self.slot_function_binding.get(id).unwrap_or(false) {
+        function_bindings.push(id)
+      } else if self.let_binding_ids.contains(id) {
+        source_bindings.push(id)
+      } else {
+        other_locals.push(id)
+      }
+    }
+    ordered_ids.clear()
+    for
+      group in [
+        source_bindings, function_bindings, other_locals, convert_temps, late_locals,
+      ] {
+      for id in group {
+        ordered_ids.push(id)
+      }
+    }
+  }
+  let final_assignment_counts : Map[Int32, Int32] = Map([])
+  match ir {
+    Some(target) =>
+      for statement in target.statements {
+        if statement.head == "=" && statement.children().length() >= 1 {
+          let lhs = statement.children()[0]
+          if lhs.head == "slot" {
+            let id = slot_id_of(lhs)
+            let count = final_assignment_counts.get(id).unwrap_or(0)
+            final_assignment_counts.set(id, count + 1)
+          }
+        }
+      }
+    None => ()
+  }
   for index in 0..<ordered_ids.length() {
     let old_id = ordered_ids[index]
     let id = index + 1
     self.slot_display_ids.set(old_id, id)
     let name = self.slots[old_id - 1]
     let flags : Array[String] = []
+    let source_binding = self.binding_info_for_slot(old_id)
     let is_called = self.slot_called.get(old_id).unwrap_or(false)
     let is_nospecialize = self.slot_nospecialize.get(old_id).unwrap_or(false)
     if is_nospecialize {
@@ -945,7 +1143,6 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
     let runtime_assignments = self.slot_assignment_count
       .get(old_id)
       .unwrap_or(0)
-    let source_binding = self.binding_info_for_slot(old_id)
     let source_assignments = match source_binding {
       Some(binding) if binding.is_assigned =>
         if binding.is_assigned_once {
@@ -999,11 +1196,87 @@ fn LoweringContext::slot_header(self : LoweringContext) -> String {
         flags.push("!read")
       }
     }
+    // CodeInfo 与打印共用同一个 Slot 元数据，不能按最终 IR 中是否出现
+    // 读取来重新推断。参数/局部的 source binding 统计优先于编译期临时
+    // 赋值次数；argmap 新槽使用自身统计。
+    let is_original_argument = self.slot_argument.get(old_id).unwrap_or(false) &&
+      !is_remapped_argument
+    let is_unused_slot = name == "#unused#"
+    let binding_single_assign = match source_binding {
+      Some(binding) => binding.is_assigned_once
+      None => false
+    }
+    let final_assignments = final_assignment_counts.get(old_id).unwrap_or(0)
+    let codeinfo_source_assignments = match source_binding {
+      Some(binding) => self.bindings.codeinfo_assignment_count(binding.id)
+      None => 0
+    }
+    let counted_single_assign = if is_original_argument {
+      codeinfo_source_assignments == 1
+    } else if codeinfo_source_assignments > 0 {
+      codeinfo_source_assignments == 1
+    } else if final_assignments > 1 {
+      false
+    } else if source_assignments > 0 {
+      source_assignments == 1
+    } else {
+      runtime_assignments == 1 || binding_single_assign
+    }
+    let runtime_single_assign = counted_single_assign && !is_unused_slot
+    let binding_is_read = match source_binding {
+      Some(binding) => binding.is_read
+      None => false
+    }
+    let codeinfo_was_read = self.slot_codeinfo_read.get(old_id).unwrap_or(false)
+    let runtime_is_read = !is_unused_slot &&
+      (binding_is_read || codeinfo_was_read)
+    let source_is_called = match source_binding {
+      Some(binding) => binding.is_called
+      None => false
+    }
     let mut text = "slot" + subscript(id.to_string()) + "/" + name
     if !flags.is_empty() {
       text += "(" + flags.join(",") + ")"
     }
     parts.push(text)
+    final_infos.push({
+      name: if name != "#unused#" && name.has_prefix("#arg#") {
+        ""
+      } else if id > 1 && name.has_prefix("##") {
+        name[2:].to_owned()
+      } else {
+        name
+      },
+      is_argument: is_original_argument,
+      is_read: runtime_is_read && !is_remapped_argument,
+      is_single_assign: runtime_single_assign,
+      is_called: is_called || source_is_called,
+      is_nospecialize,
+      is_late_internal: self.slot_late_internal.get(old_id).unwrap_or(false),
+      is_captured: match source_binding {
+        Some(binding) => binding.is_captured
+        None => false
+      },
+    })
+  }
+  match ir {
+    Some(target) => {
+      target.slot_infos = final_infos
+      let mapping = Array::make(self.slots.length(), 0)
+      for index in 0..<ordered_ids.length() {
+        mapping[ordered_ids[index] - 1] = index + 1
+      }
+      target.slot_id_mapping = mapping
+      let binding_mapping : Map[Int32, Int32] = Map([])
+      for old_id in ordered_ids {
+        binding_mapping.set(
+          self.binding_id_for_slot(old_id),
+          self.slot_display_ids.get(old_id).unwrap_or(0),
+        )
+      }
+      target.binding_slot_mapping = binding_mapping
+    }
+    None => ()
   }
   parts.join(" ")
 }
@@ -1148,6 +1421,39 @@ fn LoweringContext::slot_ref(
 
 ///|
 fn LoweringContext::constant_value(value : @expr.Value) -> SyntaxTree? {
+  let result = LoweringContext::constant_value_untyped(value)
+  let is_typed_literal = match value {
+    @expr.Value::Int64(_)
+    | @expr.Value::Int32(_)
+    | @expr.Value::Int16(_)
+    | @expr.Value::Int8(_)
+    | @expr.Value::UInt8(_)
+    | @expr.Value::UInt16(_)
+    | @expr.Value::UInt32(_)
+    | @expr.Value::UInt64(_)
+    | @expr.Value::Float64(_)
+    | @expr.Value::Float32(_)
+    | @expr.Value::Bool(_)
+    | @expr.Value::Str(_)
+    | @expr.Value::Char(_)
+    | @expr.Value::Nothing => true
+    _ => false
+  }
+  if is_typed_literal {
+    match result {
+      Some(tree) => {
+        tree.literal = Some(value)
+        Some(tree)
+      }
+      None => None
+    }
+  } else {
+    result
+  }
+}
+
+///|
+fn LoweringContext::constant_value_untyped(value : @expr.Value) -> SyntaxTree? {
   match value {
     @expr.Value::Int64(i) =>
       Some(SyntaxTree::leaf("value", value=i.to_string()))
@@ -1177,7 +1483,12 @@ fn LoweringContext::constant_value(value : @expr.Value) -> SyntaxTree? {
     @expr.Value::Quote(v) =>
       match v {
         @expr.Value::Sym(name) => Some(symbol_node(name))
-        _ => Some(SyntaxTree::leaf("inert", value=@expr.serialize(v)))
+        _ => {
+          let tree = SyntaxTree::leaf("inert", value=@expr.serialize(v))
+          // 打印仍使用序列化文本；CodeInfo 的 inert 需要原始 AST 结构。
+          tree.literal = Some(v)
+          Some(tree)
+        }
       }
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_args.length() >=
       3 =>

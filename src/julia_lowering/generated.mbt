@@ -144,7 +144,7 @@ fn compile_generated_function(
     ),
   )
 
-  let stub = generated_stub_node(generator_name, sig, source)
+  let stub = generated_stub_node(ctx, generator_name, sig, source)
   let generated_meta = SyntaxTree::node("meta", [
     SyntaxTree::leaf("symbol", value="generated"),
     stub,
@@ -211,6 +211,7 @@ fn generated_untyped_parameter(param : @expr.Value) -> @expr.Value {
 
 ///|
 fn generated_stub_node(
+  ctx : LoweringContext,
   generator_name : String,
   sig : @expr.Value,
   source : @expr.Value,
@@ -220,14 +221,68 @@ fn generated_stub_node(
     arg_syms.push(symbol_node(parameter_name(param)))
   }
   let source_ref = "SourceRef:" + source_line(source).to_string()
+  let source_code_repr = json_quote(ctx.source_text)
+  let line_starts = source_line_starts(ctx.source_text)
+  let line_repr = line_starts.map(fn(n) { n.to_string() }).join(", ")
+  let source_ref_repr = "Base.SourceRef(Base.SourceCode(" +
+    source_code_repr +
+    ", 0, Symbol(\"\"), " +
+    ctx.source_first_line.to_string() +
+    ", [" +
+    line_repr +
+    "]), 0x00000001, 0x" +
+    int_hex(@utf8.encode(ctx.source_text).length()) +
+    ")"
   SyntaxTree::node("new", [
-    SyntaxTree::leaf("globalref", value="Base.SyntaxGeneratedFunctionStub"),
-    SyntaxTree::leaf("value", value="SyntaxContext(#=omitted=#)"),
-    SyntaxTree::leaf("value", value=generator_name),
-    SyntaxTree::leaf("value", value=source_ref),
+    SyntaxTree::leaf("globalref", value="Base.SyntaxGeneratedFunctionStub").with_runtime_value(
+      "DataType", "Base.SyntaxGeneratedFunctionStub",
+    ),
+    SyntaxTree::leaf("value", value="SyntaxContext(#=omitted=#)").with_runtime_value(
+      "SyntaxContext",
+      "[SL(Main." + ctx.module_name + ",,*),]",
+    ),
+    SyntaxTree::leaf("value", value=generator_name).with_runtime_symbol(),
+    SyntaxTree::leaf("value", value=source_ref).with_runtime_value(
+      "Base.SourceRef", source_ref_repr,
+    ),
     core_call("svec", arg_syms),
     core_call("svec", []),
   ])
+}
+
+///|
+fn source_line_starts(text : String) -> Array[Int32] {
+  let starts = [1]
+  let bytes = @utf8.encode(text)
+  for i in 0..<(bytes.length() - 1) {
+    if bytes[i].to_int() == 10 {
+      starts.push(i + 2)
+    }
+  }
+  starts
+}
+
+///|
+fn int_hex(value : Int32) -> String {
+  let digits = "0123456789abcdef"
+  let mut n = value
+  let raw : Array[Char] = []
+  if n == 0 {
+    return "00000000"
+  }
+  while n > 0 {
+    let digit = n % 16
+    raw.push(digits.get_char(digit).unwrap_or('0'))
+    n /= 16
+  }
+  let padded = StringBuilder::new()
+  for _ in raw.length()..<8 {
+    padded.write_char('0')
+  }
+  for i in 0..<raw.length() {
+    padded.write_char(raw[raw.length() - 1 - i])
+  }
+  padded.to_string()
 }
 
 ///|
@@ -356,13 +411,7 @@ fn compile_generated_return(
   let asserted = emit_tmp(
     ctx,
     ir,
-    SyntaxTree::node("call", [
-      SyntaxTree::leaf(
-        "globalref",
-        value="JuliaLowering.generated_assert_syntax",
-      ),
-      value_ssa,
-    ]),
+    julia_lowering_call(ctx, "generated_assert_syntax", [value_ssa]),
   )
   let template = SyntaxTree::node("block", [
     SyntaxTree::node("syntaxunquote", [
@@ -395,20 +444,14 @@ fn compile_generated_interpolate(
         quoted,
       ])
   }
-  let copyast = SyntaxTree::node("copyast", [
-    SyntaxTree::leaf("inert", value=legacy_quote_repr(quoted_block)),
-  ])
+  let inert = SyntaxTree::leaf("inert", value=legacy_quote_repr(quoted_block))
+  inert.literal = Some(quoted_block)
+  let copyast = SyntaxTree::node("copyast", [inert])
   let copy_ssa = emit_tmp(ctx, ir, copyast)
   let asserted = emit_tmp(
     ctx,
     ir,
-    SyntaxTree::node("call", [
-      SyntaxTree::leaf(
-        "globalref",
-        value="JuliaLowering.generated_assert_syntax",
-      ),
-      copy_ssa,
-    ]),
+    julia_lowering_call(ctx, "generated_assert_syntax", [copy_ssa]),
   )
   let template_assert = SyntaxTree::node("call", [
     SyntaxTree::leaf("globalref", value="JuliaLowering.generated_assert_syntax"),
@@ -434,9 +477,8 @@ fn compile_generated_interpolation(
 ) -> Unit {
   let vals = emit_tmp(ctx, ir, core_call("svec", values))
   let vals_outer = emit_tmp(ctx, ir, core_call("svec", [vals]))
-  let interpolated = SyntaxTree::node("call", [
-    SyntaxTree::leaf("globalref", value="JuliaLowering.interpolate_syntax"),
-    SyntaxTree::node("syntaxinert", [template]),
+  let interpolated = julia_lowering_call(ctx, "interpolate_syntax", [
+    syntax_template_runtime_value(template),
     vals_outer,
   ])
   emit_return_value(ctx, ir, interpolated)

@@ -199,6 +199,7 @@ fn compile_updating_assignment(
         } else {
           match ctx.lookup_slot(name) {
             Some(id) => {
+              ctx.note_codeinfo_source_assignment(id)
               ir.statements.push(
                 SyntaxTree::node("=", [ctx.slot_ref(name, id), combined]),
               )

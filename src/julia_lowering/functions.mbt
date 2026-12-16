@@ -1214,6 +1214,9 @@ fn compile_single_method(
   }
 
   let child_ctx = LoweringContext::new(module_name=ctx.module_name)
+  // Julia 的 VariableAnalysisContext 共享同一 Binding 表；各 lambda 只维护
+  // 自己的 locals_capt。共享后嵌套调用/捕获/赋值才能写回外层 BindingId。
+  child_ctx.bindings = ctx.bindings
   child_ctx.source_text = ctx.source_text
   child_ctx.source_first_line = ctx.source_first_line
   child_ctx.source_filename = ctx.source_filename
@@ -1528,6 +1531,7 @@ fn compile_single_method(
     child_ctx.default_assignment_names.push(name)
   }
   let child_ir = LinearIR::new()
+  child_ir.module_name = child_ctx.module_name
   child_ir.code_info = true
   child_ir.is_toplevel_thunk = false
   child_ir.source_location = match source_location {
@@ -1573,7 +1577,12 @@ fn compile_single_method(
   for name in static_assigned_names {
     match child_ctx.lookup_slot(name) {
       Some(id) =>
-        child_ctx.bindings.add_assign(child_ctx.binding_id_for_slot(id))
+        // 普通局部已由 predeclare_locals 回放一次。参数还需要保留
+        // argmap/默认参数展开中的既有赋值统计，避免把重赋值参数
+        // 误标为 assigned-once。
+        if child_ctx.slot_argument.get(id).unwrap_or(false) {
+          child_ctx.bindings.add_assign(child_ctx.binding_id_for_slot(id))
+        }
       None => {
         let count = child_ctx.pending_source_assignments.get(name).unwrap_or(0)
         child_ctx.pending_source_assignments.set(name, count + 1)
@@ -1799,7 +1808,10 @@ fn compile_single_method(
     }
   }
   filter_unnecessary_newvars(child_ir, child_ctx)
-  child_ir.slot_header = child_ctx.slot_header()
+  child_ir.slot_header = child_ctx.slot_header(ir=Some(child_ir))
+  child_ir.isva = positional_parameters(sig).any(fn(param) {
+    parameter_is_vararg(parameter_without_default(param))
+  })
   finalize_labels(child_ir, ctx=Some(child_ctx))
   if opaque_body {
     return Some(SyntaxTree::opaque_code_info(child_ir))

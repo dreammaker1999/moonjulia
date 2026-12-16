@@ -47,8 +47,21 @@ fn compile_one_import_spec(value : @expr.Value) -> SyntaxTree {
 }
 
 ///|
-fn julia_lowering_call(name : String, args : Array[SyntaxTree]) -> SyntaxTree {
-  let children = [SyntaxTree::leaf("globalref", value="JuliaLowering." + name)]
+fn julia_lowering_call(
+  ctx : LoweringContext,
+  name : String,
+  args : Array[SyntaxTree],
+) -> SyntaxTree {
+  let display_module = if ctx.flisp_compat {
+    "Main.JuliaLowering."
+  } else {
+    "JuliaLowering."
+  }
+  let function_ref = SyntaxTree::leaf("globalref", value=display_module + name).with_runtime_value(
+    "typeof(Main.JuliaLowering." + name + ")",
+    "Main.JuliaLowering." + name,
+  )
+  let children = [function_ref]
   for arg in args {
     children.push(arg)
   }
@@ -88,17 +101,17 @@ fn compile_import_or_using(
     for path in paths {
       call_args.push(compile_one_import_spec(path))
     }
-    ir.statements.push(julia_lowering_call("eval_import", call_args))
+    ir.statements.push(julia_lowering_call(ctx, "eval_import", call_args))
     ir.statements.push(SyntaxTree::leaf("latestworld"))
   } else {
     for spec in args {
       let call = if is_using {
-        julia_lowering_call("eval_using", [
+        julia_lowering_call(ctx, "eval_using", [
           SyntaxTree::leaf("value", value=ctx.module_name),
           compile_one_import_spec(spec),
         ])
       } else {
-        julia_lowering_call("eval_import", [
+        julia_lowering_call(ctx, "eval_import", [
           SyntaxTree::leaf("value", value="true"),
           SyntaxTree::leaf("value", value=ctx.module_name),
           SyntaxTree::leaf("nothing"),
@@ -145,10 +158,13 @@ fn compile_public_declaration(
       _ => names.push(json_quote(@expr.serialize(arg)))
     }
   }
-  let call = julia_lowering_call("eval_public", [
+  let public_names = "[" + names.join(", ") + "]"
+  let call = julia_lowering_call(ctx, "eval_public", [
     SyntaxTree::leaf("value", value=ctx.module_name),
     SyntaxTree::leaf("value", value=if is_export { "true" } else { "false" }),
-    SyntaxTree::leaf("value", value="[" + names.join(", ") + "]"),
+    SyntaxTree::leaf("value", value=public_names).with_runtime_value(
+      "Vector{String}", public_names,
+    ),
   ])
   finish_value_expression(call, ctx, ir, needs_value, in_tail_pos)
 }
