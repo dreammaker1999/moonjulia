@@ -85,6 +85,15 @@ pub fn validate_code_info(ci : CodeInfo) -> Array[IRValidationIssue] {
           validate_value(ci, issues, inst, value)
         }
       IRStatement::Pi(value~, ..) => validate_value(ci, issues, inst, value)
+      IRStatement::PhiC(values~) =>
+        for value in values {
+          validate_value(ci, issues, inst, value)
+        }
+      IRStatement::Upsilon(value) =>
+        match value {
+          Some(value) => validate_value(ci, issues, inst, value)
+          None => ()
+        }
       IRStatement::Nothing => ()
     }
   }

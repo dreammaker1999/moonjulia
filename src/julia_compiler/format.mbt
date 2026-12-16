@@ -152,6 +152,24 @@ fn format_statement(out : StringBuilder, statement : IRStatement) -> Unit {
       }
       out.write_string("])")
     }
+    IRStatement::PhiC(values~) => {
+      out.write_string("PhiCNode(values=[")
+      for i, value in values {
+        if i > 0 {
+          out.write_char(',')
+        }
+        format_value(out, value)
+      }
+      out.write_string("])")
+    }
+    IRStatement::Upsilon(value) => {
+      out.write_string("UpsilonNode(")
+      match value {
+        Some(value) => format_value(out, value)
+        None => ()
+      }
+      out.write_char(')')
+    }
     IRStatement::Pi(value~, refinement~) => {
       out.write_string("PiNode(")
       format_value(out, value)

@@ -77,6 +77,10 @@ pub(all) enum IRStatement {
   /// IRCode PhiNode：edges 为前驱基本块，0 表示入口边；
   /// values 与 edges 一一对应。
   Phi(edges~ : Array[Int32], values~ : Array[IRValue])
+  /// catch 入口的 PhiCNode；values 引用各异常路径上的 UpsilonNode。
+  PhiC(values~ : Array[IRValue])
+  /// 异常路径写值；None 对应无 val 的 UpsilonNode()。
+  Upsilon(IRValue?)
   /// 块入口的类型细化；`refinement` 保存 Const(...) 或 Type(...) 显示。
   Pi(value~ : IRValue, refinement~ : String)
   Nothing

@@ -55,15 +55,17 @@ pub fn convert_slot_to_ssa_with_inference(
   cfg : CFG,
   inference : InferenceResult?,
 ) -> IRCode? {
-  if cfg.blocks.is_empty() ||
-    ci.nargs < 1 ||
-    ci.code.any(fn(statement) { statement is IRStatement::Enter(..) }) {
+  if cfg.blocks.is_empty() || ci.nargs < 1 {
     return None
   }
-  let has_join = cfg.blocks.any(fn(block) {
-    block.preds.any(fn(p) { p > 0 }) &&
-    block.preds.filter(fn(p) { p > 0 }).length() > 1
+  let has_exception = ci.code.any(fn(statement) {
+    statement is IRStatement::Enter(catch_dest~, ..) && catch_dest != 0
   })
+  let has_join = has_exception ||
+    cfg.blocks.any(fn(block) {
+      block.preds.any(fn(p) { p > 0 }) &&
+      block.preds.filter(fn(p) { p > 0 }).length() > 1
+    })
   if has_join {
     return convert_join_slots(ci, cfg, inference)
   }
@@ -149,6 +151,23 @@ priv struct SlotPin {
 }
 
 ///|
+priv struct TryCatchRegion {
+  enter_block : Int32
+  leave_block : Int32
+  enter_inst : Int32
+  catch_inst : Int32
+}
+
+///|
+priv struct PhiCPlacement {
+  block : Int32
+  slot : Int32
+  node_index : Int32
+  enter_inst : Int32
+  values : Array[IRValue]
+}
+
+///|
 /// CFG join/loop-header 的 slot 提升。φ 放入 IRCode.new_nodes；
 /// 回边到达时补填对应边。当前要求结构化可归约循环。
 fn convert_join_slots(
@@ -159,6 +178,13 @@ fn convert_join_slots(
   let nblocks = cfg.blocks.length()
   let slot_count = ci.slotnames.length()
   let defuses = scan_slot_def_use(ci)
+  match inference {
+    Some(result) => {
+      prune_must_throw_edges(ci, cfg, result)
+      prune_unreachable_cfg_edges(cfg, result)
+    }
+    None => ()
+  }
   let domtree = compute_dominators(cfg)
   let phi_slots : Array[Array[Int32]] = []
   let live_slots : Array[Array[Int32]] = []
@@ -167,8 +193,11 @@ fn convert_join_slots(
     live_slots.push([])
   }
   let placements : Array[PhiPlacement] = []
-  // 对应 construct_ssa! 的外层 slot 循环：φ 按 slot、再按 IDF
-  // 返回顺序创建，新节点编号不能按基本块重新排序。
+  let phic_placements : Array[PhiCPlacement] = []
+  let catch_regions = collect_try_catch_regions(ci, cfg)
+  let mut next_new_node = 0
+  // 对应 construct_ssa! 的外层 slot 循环：φ/φᶜ 按 slot、再按活跃块
+  // 与 IDF 的顺序创建，新节点编号不能按基本块重新排序。
   for du in defuses {
     if du.uses.is_empty() {
       continue
@@ -178,16 +207,36 @@ fn convert_join_slots(
       if b >= 1 && b <= nblocks && !live_slots[b].contains(du.slot) {
         live_slots[b].push(du.slot)
       }
+      for region in catch_regions {
+        if region.leave_block != b {
+          continue
+        }
+        phic_placements.push({
+          block: b,
+          slot: du.slot,
+          node_index: next_new_node,
+          enter_inst: region.enter_inst,
+          values: [],
+        })
+        next_new_node += 1
+        if !live.def_bbs.contains(b) {
+          live.def_bbs.push(b)
+        }
+      }
     }
     for b in iterated_dominance_frontier(cfg, live, domtree) {
+      if phic_placements.any(fn(p) { p.block == b && p.slot == du.slot }) {
+        continue
+      }
       phi_slots[b].push(du.slot)
       placements.push({
         block: b,
         slot: du.slot,
-        node_index: placements.length(),
+        node_index: next_new_node,
         edges: [],
         values: [],
       })
+      next_new_node += 1
     }
   }
   // 原 IR 指令保留在 `ir.stmts` 的原始槽位；φ/Pi 位于 new_nodes。
@@ -198,11 +247,20 @@ fn convert_join_slots(
   }
   let new_nodes : Array[IRStatement] = []
   let new_node_blocks : Array[Int32] = []
+  for _ in 0..<next_new_node {
+    new_nodes.push(IRStatement::Nothing)
+    new_node_blocks.push(0)
+  }
   for placement in placements {
-    new_nodes.push(IRStatement::Phi(edges=[], values=[]))
-    new_node_blocks.push(placement.block)
+    new_nodes[placement.node_index] = IRStatement::Phi(edges=[], values=[])
+    new_node_blocks[placement.node_index] = placement.block
+  }
+  for placement in phic_placements {
+    new_nodes[placement.node_index] = IRStatement::PhiC(values=[])
+    new_node_blocks[placement.node_index] = placement.block
   }
   let ssa_map = Array::make(ci.code.length() + 1, 0)
+  let inserted_unreachable_returns : Set[Int32] = Set::new()
   let initial = Array::make(slot_count + 1, None)
   for id in 1..<=ci.nargs {
     if id < initial.length() {
@@ -213,6 +271,7 @@ fn convert_join_slots(
     { block: 1, pred: 0, incoming: initial, edge_values: None, },
   ]
   let visited : Set[Int32] = Set::new()
+  let initial_upsilons : Set[(Int32, Int32)] = Set::new()
   while !worklist.is_empty() {
     let item = match worklist.pop() {
       Some(item) => item
@@ -221,6 +280,10 @@ fn convert_join_slots(
     let b = item.block
     if b < 1 || b > nblocks {
       continue
+    }
+    match inference {
+      Some(result) if !result.block_is_reachable(b) => continue
+      _ => ()
     }
     let incoming = item.incoming
     for slot in phi_slots[b] {
@@ -248,6 +311,35 @@ fn convert_join_slots(
     // 也不再次把后继压入工作集；对应 Julia 的 `(item in visited) && continue`。
     if visited.contains(b) {
       continue
+    }
+    for placement in phic_placements {
+      if placement.block == b {
+        let phic_id = ci.code.length() + placement.node_index + 1
+        incoming[placement.slot] = Some(IRValue::SSA({ id: phic_id, }))
+      }
+    }
+    for region in catch_regions {
+      if region.enter_block != b {
+        continue
+      }
+      for placement in phic_placements {
+        if placement.enter_inst != region.enter_inst {
+          continue
+        }
+        let key = (region.enter_inst, placement.slot)
+        if initial_upsilons.contains(key) {
+          continue
+        }
+        initial_upsilons.add(key)
+        emit_phic_upsilon(
+          placement,
+          incoming[placement.slot],
+          region.enter_block,
+          ci.code.length(),
+          new_nodes,
+          new_node_blocks,
+        )
+      }
     }
     let pinned : Array[SlotPin] = []
     match inference {
@@ -285,12 +377,110 @@ fn convert_join_slots(
       }
       let new_id = inst
       ssa_map[inst] = new_id
-      let statement = lower_cfg_statement(
-        ci.code[inst - 1],
-        incoming,
-        ssa_map,
-        cfg,
-      )
+      let inferred_bottom = match inference {
+        Some(result) => types_equal(result.ssa_type(inst), IRType::Bottom)
+        None => false
+      }
+      if inferred_bottom {
+        let lowered_bottom = lower_cfg_statement(
+          ci.code[inst - 1],
+          incoming,
+          ssa_map,
+          cfg,
+        )
+        let bottom_expr = match lowered_bottom {
+          IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
+          IRStatement::Expr(expr) => Some(expr)
+          _ => None
+        }
+        statements[inst - 1] = match bottom_expr {
+          Some(expr) if expr.head == "=" && expr.args.length() >= 2 =>
+            IRStatement::Other(expr.args[1])
+          _ => lowered_bottom
+        }
+        let range = cfg.blocks[b - 1].range
+        if range.last > inst {
+          // 抛出调用本身保留；块尾改成 ReturnNode()，中间语句在
+          // Julia 中被推断为 Const(...) 并由后续压缩阶段清除。
+          statements[range.last - 1] = IRStatement::Return(None)
+        } else {
+          // 抛出调用就是原块尾：Julia 在其后插入 ReturnNode()，
+          // 不能覆盖调用或它的 SSA 定义。
+          inserted_unreachable_returns.add(b)
+        }
+        visited.add(b)
+        break
+      }
+      let original_statement = ci.code[inst - 1]
+      let undefined_expr = match original_statement {
+        IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
+        IRStatement::Expr(expr) => Some(expr)
+        _ => None
+      }
+      let undefined_slot = match undefined_expr {
+        Some(expr) if expr.head == "isdefined" && expr.args.length() >= 1 =>
+          match expr.args[0] {
+            IRValue::Slot(slot) => Some(slot.id)
+            _ => None
+          }
+        _ => None
+      }
+      let replace_isdefined = match undefined_slot {
+        Some(slot) =>
+          match inference {
+            Some(result) =>
+              types_equal(
+                result.block_input_type(b, slot).unwrap_or(IRType::Any),
+                IRType::Bottom,
+              )
+            None => false
+          }
+        None => false
+      }
+      let constant_false_branch = match original_statement {
+        IRStatement::GotoIfNot(cond~, ..) =>
+          match cond {
+            IRValue::Literal(IRLiteral::Bool(false)) => true
+            IRValue::SSA(ssa) =>
+              match inference {
+                Some(result) =>
+                  types_equal(
+                    result.ssa_type(ssa.id),
+                    IRType::Const("false", "Bool"),
+                  )
+                None => false
+              }
+            _ => false
+          }
+        _ => false
+      }
+      let statement = if replace_isdefined {
+        IRStatement::Other(IRValue::Literal(IRLiteral::Bool(false)))
+      } else {
+        lower_cfg_statement(original_statement, incoming, ssa_map, cfg)
+      }
+      let statement = match statement {
+        IRStatement::GotoIfNot(cond~, dest~) if constant_false_branch => {
+          let dest_block = block_for_ircode(cfg, dest)
+          let fallthrough_unreachable = match inference {
+            Some(result) => !result.block_is_reachable(b + 1)
+            None => false
+          }
+          let dest_unreachable = match inference {
+            Some(result) =>
+              dest_block >= 1 && !result.block_is_reachable(dest_block)
+            None => false
+          }
+          if fallthrough_unreachable && !dest_unreachable {
+            IRStatement::Goto(label=dest)
+          } else if dest_unreachable {
+            IRStatement::Nothing
+          } else {
+            IRStatement::GotoIfNot(cond~, dest~)
+          }
+        }
+        other => other
+      }
       let assignment = match statement {
         IRStatement::Other(IRValue::Expr(expr)) => Some(expr)
         IRStatement::Expr(expr) => Some(expr)
@@ -307,6 +497,27 @@ fn convert_join_slots(
               for pin in pinned {
                 if pin.slot == slot.id {
                   pin.active = false
+                }
+              }
+              for region in catch_regions {
+                if inst > region.enter_inst && inst < region.catch_inst {
+                  let placement = phic_placement_for(
+                    phic_placements,
+                    region.enter_inst,
+                    slot.id,
+                  )
+                  match placement {
+                    Some(placement) =>
+                      emit_phic_upsilon(
+                        placement,
+                        Some(IRValue::SSA({ id: new_id, })),
+                        b,
+                        ci.code.length(),
+                        new_nodes,
+                        new_node_blocks,
+                      )
+                    None => ()
+                  }
                 }
               }
               statements[inst - 1] = IRStatement::Other(expr.args[1])
@@ -349,7 +560,122 @@ fn convert_join_slots(
       }
     }
   }
-  domsort_ircode(ci, statements, new_nodes, new_node_blocks, cfg, domtree)
+  domsort_ircode(
+    ci, statements, new_nodes, new_node_blocks, cfg, domtree, inference, inserted_unreachable_returns,
+  )
+}
+
+///|
+/// 对应 convert_to_ircode! 对 `ssavaluetypes[i] === Union{}` 的处理：
+/// 删除 must-throw 基本块的全部后继边，并在块尾放 ReturnNode()。
+fn prune_must_throw_edges(
+  ci : CodeInfo,
+  cfg : CFG,
+  inference : InferenceResult,
+) -> Unit {
+  for b, block in cfg.blocks {
+    let range = block.range
+    for inst in range.first..<=range.last {
+      if inst >= 1 &&
+        inst <= ci.code.length() &&
+        types_equal(inference.ssa_type(inst), IRType::Bottom) {
+        for succ in block.succs.copy() {
+          if succ >= 1 && succ <= cfg.blocks.length() {
+            let preds = cfg.blocks[succ - 1].preds
+            let mut i = 0
+            while i < preds.length() {
+              if preds[i] == b + 1 {
+                ignore(preds.remove(i))
+              } else {
+                i += 1
+              }
+            }
+          }
+        }
+        block.succs.clear()
+        break
+      }
+    }
+  }
+}
+
+///|
+fn prune_unreachable_cfg_edges(cfg : CFG, inference : InferenceResult) -> Unit {
+  for b, block in cfg.blocks {
+    if inference.block_is_reachable(b + 1) {
+      let mut i = 0
+      while i < block.succs.length() {
+        let succ = block.succs[i]
+        if !inference.block_is_reachable(succ) {
+          ignore(block.succs.remove(i))
+        } else {
+          i += 1
+        }
+      }
+    }
+  }
+  for block in cfg.blocks {
+    let mut i = 0
+    while i < block.preds.length() {
+      let pred = block.preds[i]
+      if pred > 0 && !inference.block_is_reachable(pred) {
+        ignore(block.preds.remove(i))
+      } else {
+        i += 1
+      }
+    }
+  }
+}
+
+///|
+fn collect_try_catch_regions(ci : CodeInfo, cfg : CFG) -> Array[TryCatchRegion] {
+  let regions : Array[TryCatchRegion] = []
+  for inst, statement in ci.code {
+    match statement {
+      IRStatement::Enter(catch_dest~, ..) if catch_dest != 0 =>
+        regions.push({
+          enter_block: block_for_ircode(cfg, inst + 1),
+          leave_block: block_for_ircode(cfg, catch_dest),
+          enter_inst: inst + 1,
+          catch_inst: catch_dest,
+        })
+      _ => ()
+    }
+  }
+  regions
+}
+
+///|
+fn phic_placement_for(
+  placements : Array[PhiCPlacement],
+  enter_inst : Int32,
+  slot : Int32,
+) -> PhiCPlacement? {
+  for placement in placements {
+    if placement.enter_inst == enter_inst && placement.slot == slot {
+      return Some(placement)
+    }
+  }
+  None
+}
+
+///|
+fn emit_phic_upsilon(
+  placement : PhiCPlacement,
+  value : IRValue?,
+  block : Int32,
+  original_count : Int32,
+  new_nodes : Array[IRStatement],
+  new_node_blocks : Array[Int32],
+) -> Unit {
+  let upsilon_index = new_nodes.length()
+  let upsilon_id = original_count + upsilon_index + 1
+  new_nodes.push(IRStatement::Upsilon(value))
+  new_node_blocks.push(block)
+  placement.values.push(IRValue::SSA({ id: upsilon_id, }))
+  new_nodes[placement.node_index] = IRStatement::PhiC(
+    values=placement.values.copy(),
+  )
 }
 
 ///|
@@ -362,6 +688,8 @@ fn domsort_ircode(
   new_node_blocks : Array[Int32],
   cfg : CFG,
   domtree : DominatorTree,
+  inference : InferenceResult?,
+  inserted_returns : Set[Int32],
 ) -> IRCode? {
   let nblocks = cfg.blocks.length()
   if nblocks <= 1 {
@@ -370,10 +698,32 @@ fn domsort_ircode(
   let result_order : Array[Int32] = []
   let bb_rename = Array::make(nblocks + 1, -1)
   let worklist : Array[Int32] = []
+  let block_schedulable = fn(b : Int32) -> Bool {
+    match inference {
+      Some(result) => result.block_is_reachable(b)
+      None => true
+    }
+  }
   let mut node_to_schedule = 1
   let mut nfixupstmts = 0
   while node_to_schedule != -1 {
+    if !block_schedulable(node_to_schedule) {
+      node_to_schedule = if !worklist.is_empty() {
+        worklist.pop().unwrap()
+      } else {
+        -1
+      }
+      continue
+    }
     let node = node_to_schedule
+    if !block_schedulable(node) {
+      node_to_schedule = if !worklist.is_empty() {
+        worklist.pop().unwrap()
+      } else {
+        -1
+      }
+      continue
+    }
     result_order.push(node)
     bb_rename[node] = result_order.length()
     let children = domtree.children(node)
@@ -395,6 +745,7 @@ fn domsort_ircode(
       node_to_schedule = worklist.pop().unwrap()
     }
     if node_to_schedule != fallthrough &&
+      !inserted_returns.contains(node) &&
       !is_goto_or_return_statement(terminator) {
       if terminator is IRStatement::GotoIfNot(..) ||
         terminator is IRStatement::Enter(..) ||
@@ -409,6 +760,9 @@ fn domsort_ircode(
     if bb != 0 {
       let range = cfg.blocks[bb - 1].range
       nstmts += range.last - range.first + 1
+      if inserted_returns.contains(bb) {
+        nstmts += 1
+      }
     }
   }
   let original_count = ci.code.length()
@@ -435,20 +789,30 @@ fn domsort_ircode(
       inst_rename[old_inst] = new_inst
       result[new_inst - 1] = statements[old_inst - 1]
     }
+    if inserted_returns.contains(bb) {
+      let insert_at = inst_first + old_length
+      if insert_at >= 1 && insert_at <= nstmts {
+        result[insert_at - 1] = IRStatement::Return(None)
+      }
+      old_length += 1
+    }
     let inst_last = inst_first + old_length - 1
     let terminator = result[inst_last - 1]
     match terminator {
-      IRStatement::Goto(label~) =>
-        if label >= 1 && label <= nblocks && bb_rename[label] == new_bb + 1 {
-          result[inst_last - 1] = IRStatement::Nothing
+      IRStatement::Goto(label~) => {
+        let renamed = if label >= 1 && label <= nblocks {
+          bb_rename[label]
         } else {
-          let renamed = if label >= 1 && label <= nblocks {
-            bb_rename[label]
-          } else {
-            label
-          }
-          result[inst_last - 1] = IRStatement::Goto(label=renamed)
+          label
         }
+        if renamed == new_bb + 1 {
+          result[inst_last - 1] = IRStatement::Nothing
+        } else if renamed > 0 {
+          result[inst_last - 1] = IRStatement::Goto(label=renamed)
+        } else {
+          result[inst_last - 1] = IRStatement::Return(None)
+        }
+      }
       IRStatement::GotoIfNot(cond~, dest~) => {
         if bb + 1 <= nblocks && bb_rename[bb + 1] != new_bb + 1 {
           let nidx = inst_last + 1
@@ -589,6 +953,14 @@ fn renumber_ircode_statement(
       IRStatement::Phi(
         edges~,
         values=values.map(fn(v) { renumber_ircode_value(v, rename) }),
+      )
+    IRStatement::PhiC(values~) =>
+      IRStatement::PhiC(
+        values=values.map(fn(v) { renumber_ircode_value(v, rename) }),
+      )
+    IRStatement::Upsilon(value) =>
+      IRStatement::Upsilon(
+        value.map(fn(v) { renumber_ircode_value(v, rename) }),
       )
     other => other
   }
@@ -828,6 +1200,15 @@ fn lower_cfg_statement(
       IRStatement::GotoIfNot(
         cond=lower_cfg_value(value, state, ssa_map),
         dest=block_for_ircode(cfg, dest),
+      )
+    IRStatement::Enter(catch_dest~, scope~) =>
+      IRStatement::Enter(
+        catch_dest=if catch_dest == 0 {
+          0
+        } else {
+          block_for_ircode(cfg, catch_dest)
+        },
+        scope=scope.map(fn(v) { lower_cfg_value(v, state, ssa_map) }),
       )
     other => other
   }

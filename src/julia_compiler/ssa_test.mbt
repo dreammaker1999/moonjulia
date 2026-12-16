@@ -144,6 +144,54 @@ test "slot2ssa fills loop header phis from back edges" {
 }
 
 ///|
+test "slot2ssa emits PhiC and initial Upsilon for live-in catch slots" {
+  let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "x", "s"]
+  ci.nargs = 2
+  ci.code = [
+    IRStatement::Other(IRValue::Slot({ id: 2, })),
+    test_assign(3, IRValue::SSA({ id: 1, })),
+    IRStatement::Enter(catch_dest=7, scope=None),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [global_ref("error"), IRValue::Literal(IRLiteral::String("x"))],
+      }),
+    ),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{ head: "leave", args: [IRValue::SSA({ id: 3, })], }),
+    ),
+    IRStatement::Return(Some(IRValue::SSA({ id: 5, }))),
+    IRStatement::Other(IRValue::Slot({ id: 3, })),
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "pop_exception",
+        args: [IRValue::SSA({ id: 3, })],
+      }),
+    ),
+    IRStatement::Return(Some(IRValue::SSA({ id: 7, }))),
+  ]
+  ci.ssavaluetypes = 10
+  let cfg = compute_cfg(ci)
+  let inference = infer_code_info_with_arguments(ci, cfg, [IRType::Int64])
+  let ir = convert_slot_to_ssa_with_inference(ci, cfg, Some(inference)).unwrap()
+  let mut saw_phic = false
+  let mut saw_upsilon = false
+  for node in ir.new_nodes {
+    match node {
+      IRStatement::PhiC(values~) => {
+        assert_eq(values.length(), 1)
+        saw_phic = true
+      }
+      IRStatement::Upsilon(Some(IRValue::SSA({ id: 2, }))) => saw_upsilon = true
+      _ => ()
+    }
+  }
+  assert_true(saw_phic)
+  assert_true(saw_upsilon)
+}
+
+///|
 test "unreachable predecessors do not remove entry domination at joins" {
   let ci = CodeInfo::new("Main")
   ci.code = [

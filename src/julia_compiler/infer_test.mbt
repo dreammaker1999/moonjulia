@@ -52,8 +52,10 @@ test "infer literal assignment typeassert and conservative calls" {
 ///|
 test "infer joins return types across branches" {
   let ci = CodeInfo::new("Main")
+  ci.slotnames = ["#self#", "cond"]
+  ci.nargs = 2
   ci.code = [
-    IRStatement::GotoIfNot(cond=IRValue::Literal(IRLiteral::Bool(true)), dest=4),
+    IRStatement::GotoIfNot(cond=IRValue::Slot({ id: 2, }), dest=4),
     IRStatement::Return(Some(IRValue::Literal(IRLiteral::Int64(1)))),
     IRStatement::Goto(label=5),
     IRStatement::Return(Some(IRValue::Literal(IRLiteral::String("s")))),

@@ -170,6 +170,16 @@ pub fn InferenceResult::block_input_type(
 }
 
 ///|
+pub fn InferenceResult::block_is_reachable(
+  self : InferenceResult,
+  block : Int32,
+) -> Bool {
+  block >= 1 &&
+  block < self.block_inputs.length() &&
+  self.block_inputs[block] is Some(_)
+}
+
+///|
 pub fn InferenceResult::return_type(self : InferenceResult) -> IRType {
   self.return_type
 }
@@ -261,6 +271,10 @@ fn infer_code_info_state(
     cfg.blocks.length() + 1,
     None,
   )
+  let exception_inputs : Array[Array[IRType]?] = Array::make(
+    cfg.blocks.length() + 1,
+    None,
+  )
   let return_types = Array::make(ci.code.length() + 1, IRType::Bottom)
   let mut changed = true
   let mut iterations = 0
@@ -268,12 +282,18 @@ fn infer_code_info_state(
     changed = false
     iterations += 1
     for b in 1..<=cfg.blocks.length() {
-      let mut merged : Array[IRType]? = None
+      let mut merged : Array[IRType]? = exception_inputs[b]
       for pred in cfg.blocks[b - 1].preds {
         if pred == 0 {
+          // catch 块也有虚拟 0 前驱，但它不是函数入口数据流；
+          // 其状态只由异常传播提供。
           if b == 1 {
             merged = Some(entry_slots.copy())
           }
+          continue
+        }
+        if is_exception_cfg_edge(ci, cfg, pred, b) ||
+          !branch_edge_is_feasible(ci, cfg, pred, b, ssa_types) {
           continue
         }
         match block_outputs[pred] {
@@ -295,7 +315,17 @@ fn infer_code_info_state(
       }
       let input_slots = match merged {
         Some(slots) => slots
-        None => if b == 1 { entry_slots.copy() } else { continue }
+        None =>
+          if b == 1 {
+            entry_slots.copy()
+          } else {
+            if block_inputs[b] is Some(_) {
+              block_inputs[b] = None
+              changed = true
+            }
+            block_outputs[b] = None
+            continue
+          }
       }
       match block_inputs[b] {
         Some(old) if slot_states_equal(old, input_slots) => continue
@@ -306,6 +336,7 @@ fn infer_code_info_state(
       }
       let slots = input_slots
       let range = cfg.blocks[b - 1].range
+      let mut terminated_bottom = false
       for inst in range.first..<=range.last {
         if inst < 1 || inst > ci.code.length() {
           continue
@@ -331,8 +362,19 @@ fn infer_code_info_state(
           }
           _ => ()
         }
+        if types_equal(stmt_type, IRType::Bottom) {
+          if propagate_exception_input(ci, cfg, b, slots, exception_inputs) {
+            changed = true
+          }
+          terminated_bottom = true
+          break
+        }
       }
-      block_outputs[b] = Some(slots)
+      if terminated_bottom {
+        block_outputs[b] = None
+      } else {
+        block_outputs[b] = Some(slots)
+      }
     }
   }
   let final_slots : Array[IRType] = Array::make(slot_count + 1, IRType::Bottom)
@@ -386,6 +428,122 @@ fn infer_code_info_state(
     block_inputs,
     return_type,
     iterations,
+  }
+}
+
+///|
+fn branch_edge_is_feasible(
+  ci : CodeInfo,
+  cfg : CFG,
+  pred : Int32,
+  target : Int32,
+  ssa_types : Array[IRType],
+) -> Bool {
+  if pred < 1 || pred > cfg.blocks.length() {
+    return true
+  }
+  let last = cfg.blocks[pred - 1].range.last
+  if last < 1 || last > ci.code.length() {
+    return true
+  }
+  match ci.code[last - 1] {
+    IRStatement::GotoIfNot(cond~, dest~) => {
+      let false_block = block_for_instruction(cfg, dest)
+      let target_is_false = false_block == target && target != pred + 1
+      let target_is_fallthrough = target == pred + 1 && false_block != target
+      let truth = match cond {
+        IRValue::SSA(ssa) if ssa.id >= 1 && ssa.id < ssa_types.length() =>
+          match ssa_types[ssa.id] {
+            IRType::Const(value, "Bool") if value == "false" => Some(false)
+            IRType::Const(value, "Bool") if value == "true" => Some(true)
+            _ => None
+          }
+        IRValue::Literal(IRLiteral::Bool(value)) => Some(value)
+        _ => None
+      }
+      match truth {
+        Some(value) if value && target_is_false => false
+        Some(value) if !value && target_is_fallthrough => false
+        _ => true
+      }
+    }
+    _ => true
+  }
+}
+
+///|
+fn is_exception_cfg_edge(
+  ci : CodeInfo,
+  cfg : CFG,
+  pred : Int32,
+  target : Int32,
+) -> Bool {
+  if pred < 1 || pred > cfg.blocks.length() {
+    return false
+  }
+  let first = cfg.blocks[pred - 1].range.first
+  if first < 1 || first > ci.code.length() {
+    return false
+  }
+  match ci.code[first - 1] {
+    IRStatement::Enter(catch_dest~, ..) =>
+      catch_dest != 0 && block_for_instruction(cfg, catch_dest) == target
+    _ => false
+  }
+}
+
+///|
+/// `propagate_to_error_handler!` 的最小结构化版本：从抛出点沿包含
+/// 该指令的 Enter 区域找到 catch 块，并汇合当前 slot 状态。
+fn propagate_exception_input(
+  ci : CodeInfo,
+  cfg : CFG,
+  throw_block : Int32,
+  slots : Array[IRType],
+  exception_inputs : Array[Array[IRType]?],
+) -> Bool {
+  let throw_inst = cfg.blocks[throw_block - 1].range.last
+  let mut innermost_enter = 0
+  let mut innermost_catch = 0
+  for inst in 1..<=ci.code.length() {
+    match ci.code[inst - 1] {
+      IRStatement::Enter(catch_dest~, ..) =>
+        if catch_dest > inst &&
+          inst < throw_inst &&
+          throw_inst < catch_dest &&
+          inst > innermost_enter {
+          innermost_enter = inst
+          innermost_catch = catch_dest
+        }
+      _ => ()
+    }
+  }
+  if innermost_enter == 0 {
+    return false
+  }
+  let catch_block = block_for_instruction(cfg, innermost_catch)
+  if catch_block < 1 || catch_block >= exception_inputs.length() {
+    return false
+  }
+  match exception_inputs[catch_block] {
+    None => {
+      exception_inputs[catch_block] = Some(slots.copy())
+      true
+    }
+    Some(old) => {
+      let mut updated = false
+      for slot in 1..<old.length() {
+        let joined = old[slot].join(slots[slot])
+        if !types_equal(joined, old[slot]) {
+          old[slot] = joined
+          updated = true
+        }
+      }
+      if updated {
+        exception_inputs[catch_block] = Some(old)
+      }
+      updated
+    }
   }
 }
 
@@ -567,6 +725,20 @@ fn infer_expr(
         }
       }
       match callee {
+        Some("error" | "throw" | "rethrow") => IRType::Bottom
+        Some("isdefined") if expr.args.length() >= 2 => {
+          let tested_slot = match expr.args[1] {
+            IRValue::Slot(slot) => Some(slot.id)
+            _ => None
+          }
+          match tested_slot {
+            Some(id) if id >= 1 &&
+              id < slots.length() &&
+              types_equal(slots[id], IRType::Bottom) =>
+              IRType::Const("false", "Bool")
+            _ => IRType::Bool
+          }
+        }
         Some("typeassert") =>
           if expr.args.length() >= 3 {
             type_ref_with_types(expr.args[2], ssa_types).unwrap_or(IRType::Any)
@@ -622,6 +794,19 @@ fn infer_expr(
             name, argument_types, environment, return_cache, call_stack,
           )
         None => IRType::Any
+      }
+    }
+    "isdefined" if expr.args.length() >= 1 => {
+      let tested_slot = match expr.args[0] {
+        IRValue::Slot(slot) => Some(slot.id)
+        _ => None
+      }
+      match tested_slot {
+        Some(id) if id >= 1 &&
+          id < slots.length() &&
+          types_equal(slots[id], IRType::Bottom) =>
+          IRType::Const("false", "Bool")
+        _ => IRType::Bool
       }
     }
     "syntaxinert" | "inert" | "quote" | "meta" => IRType::Any

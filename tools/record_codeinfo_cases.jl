@@ -137,6 +137,23 @@ function fmt_value(io, x)
         else
             print(io, ",Type(", x.typ, "))")
         end
+    elseif x isa Core.PhiCNode
+        print(io, "PhiCNode(values=[")
+        for (i, v) in enumerate(x.values)
+            i > 1 && print(io, ',')
+            if isassigned(x.values, i)
+                fmt_value(io, v)
+            else
+                print(io, "#undef")
+            end
+        end
+        print(io, "])")
+    elseif x isa Core.UpsilonNode
+        print(io, "UpsilonNode(")
+        if isdefined(x, :val)
+            fmt_value(io, x.val)
+        end
+        print(io, ')')
     elseif x isa Core.GotoNode
         print(io, "goto ", x.label)
     elseif x isa Core.GotoIfNot

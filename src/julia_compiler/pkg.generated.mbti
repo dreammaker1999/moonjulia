@@ -164,6 +164,8 @@ pub(all) enum IRStatement {
   Enter(catch_dest~ : Int32, scope~ : IRValue?)
   Newvar(SlotNumber)
   Phi(edges~ : Array[Int32], values~ : Array[IRValue])
+  PhiC(values~ : Array[IRValue])
+  Upsilon(IRValue?)
   Pi(value~ : IRValue, refinement~ : String)
   Nothing
   Other(IRValue)
@@ -234,6 +236,7 @@ pub(all) struct InferenceResult {
   iterations : Int32
 }
 pub fn InferenceResult::block_input_type(Self, Int32, Int32) -> IRType?
+pub fn InferenceResult::block_is_reachable(Self, Int32) -> Bool
 pub fn InferenceResult::iterations(Self) -> Int32
 pub fn InferenceResult::return_type(Self) -> IRType
 pub fn InferenceResult::slot_type(Self, Int32) -> IRType
