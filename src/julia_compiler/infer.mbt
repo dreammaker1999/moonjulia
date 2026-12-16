@@ -21,6 +21,17 @@ pub(all) enum IRType {
   String
   Char
   Module
+  /// 已知常量；第二个字段是底层类型名，算术与 join 时宽化使用。
+  Const(String, String)
+  Symbol
+  /// 尚未展开为内置枚举的具名 Julia 类型；显示保留原始名称。
+  Named(String)
+  /// 规范化后的非 Bottom 类型并集，按名称排序去重。
+  Union(Array[IRType])
+  Tuple(Array[IRType])
+  /// 未完全初始化的 tuple 部分结构；返回类型使用 Tuple 上界。
+  PartialTuple(Array[IRType])
+  Vector(IRType)
 }
 
 ///|
@@ -30,9 +41,36 @@ pub fn IRType::join(a : IRType, b : IRType) -> IRType {
     (other, IRType::Bottom) => other
     (IRType::Any, _) | (_, IRType::Any) => IRType::Any
     (a, b) if types_equal(a, b) => a
-    // 数值提升需要完整 Number 格；当前没有该层，保守回到 Any。
-    _ => IRType::Any
+    (IRType::Const(_, an), IRType::Const(_, bn)) if an == bn =>
+      IRType::Named(an)
+    (IRType::Const(_, name), other) | (other, IRType::Const(_, name)) =>
+      ir_type_from_name(name).join(other)
+    (IRType::Union(parts), other) | (other, IRType::Union(parts)) => {
+      let mut joined = other
+      for part in parts {
+        joined = joined.join(part)
+      }
+      joined
+    }
+    (a, b) => typejoin_different(a, b)
   }
+}
+
+///|
+fn typejoin_different(a : IRType, b : IRType) -> IRType {
+  if is_integer_type(a) && is_integer_type(b) {
+    if is_signed_integer(a) && is_signed_integer(b) {
+      return IRType::Named("Signed")
+    }
+    if is_unsigned_integer(a) && is_unsigned_integer(b) {
+      return IRType::Named("Unsigned")
+    }
+    return IRType::Named("Integer")
+  }
+  if is_numeric_type(a) && is_numeric_type(b) {
+    return IRType::Named("Real")
+  }
+  IRType::Any
 }
 
 ///|
@@ -55,6 +93,19 @@ fn types_equal(a : IRType, b : IRType) -> Bool {
     (IRType::String, IRType::String) => true
     (IRType::Char, IRType::Char) => true
     (IRType::Module, IRType::Module) => true
+    (IRType::Const(a, _), IRType::Const(b, _)) => a == b
+    (IRType::Symbol, IRType::Symbol) => true
+    (IRType::Named(a), IRType::Named(b)) => a == b
+    (IRType::Union(a), IRType::Union(b)) =>
+      a.length() == b.length() &&
+      a.iter().zip(b.iter()).all(fn(pair) { types_equal(pair.0, pair.1) })
+    (IRType::Tuple(a), IRType::Tuple(b)) =>
+      a.length() == b.length() &&
+      a.iter().zip(b.iter()).all(fn(pair) { types_equal(pair.0, pair.1) })
+    (IRType::Vector(a), IRType::Vector(b)) => types_equal(a, b)
+    (IRType::PartialTuple(a), IRType::PartialTuple(b)) =>
+      a.length() == b.length() &&
+      a.iter().zip(b.iter()).all(fn(pair) { types_equal(pair.0, pair.1) })
     _ => false
   }
 }
@@ -96,12 +147,76 @@ pub fn InferenceResult::iterations(self : InferenceResult) -> Int32 {
 }
 
 ///|
+pub struct MethodEnvironment {
+  methods : Map[String, Array[CodeInfo]]
+}
+
+///|
+pub fn MethodEnvironment::new() -> MethodEnvironment {
+  { methods: Map([]), }
+}
+
+///|
+pub fn MethodEnvironment::register(
+  self : MethodEnvironment,
+  name : String,
+  ci : CodeInfo,
+) -> Unit {
+  let entries = self.methods.get(name).unwrap_or([])
+  entries.push(ci)
+  self.methods.set(name, entries)
+}
+
+///|
 pub fn infer_code_info(ci : CodeInfo, cfg : CFG) -> InferenceResult {
+  infer_code_info_with_arguments(ci, cfg, [])
+}
+
+///|
+pub fn infer_code_info_with_environment(
+  ci : CodeInfo,
+  cfg : CFG,
+  argument_types : Array[IRType],
+  environment : MethodEnvironment,
+) -> InferenceResult {
+  infer_code_info_state(ci, cfg, argument_types, environment, Map([]), [])
+}
+
+///|
+/// `argument_types` 不含 #self#，第 i 项对应 Slot(i + 2)。
+pub fn infer_code_info_with_arguments(
+  ci : CodeInfo,
+  cfg : CFG,
+  argument_types : Array[IRType],
+) -> InferenceResult {
+  infer_code_info_state(
+    ci,
+    cfg,
+    argument_types,
+    MethodEnvironment::new(),
+    Map([]),
+    [],
+  )
+}
+
+///|
+fn infer_code_info_state(
+  ci : CodeInfo,
+  cfg : CFG,
+  argument_types : Array[IRType],
+  environment : MethodEnvironment,
+  return_cache : Map[String, Ref[IRType]],
+  call_stack : Array[String],
+) -> InferenceResult {
   let slot_count = ci.slotnames.length()
   let entry_slots = Array::make(slot_count + 1, IRType::Bottom)
   for id in 1..<=ci.nargs {
     if id < entry_slots.length() {
-      entry_slots[id] = IRType::Any
+      entry_slots[id] = if id >= 2 && id - 2 < argument_types.length() {
+        argument_types[id - 2]
+      } else {
+        IRType::Any
+      }
     }
   }
   let ssa_types = Array::make(ci.code.length() + 1, IRType::Any)
@@ -113,7 +228,7 @@ pub fn infer_code_info(ci : CodeInfo, cfg : CFG) -> InferenceResult {
     cfg.blocks.length() + 1,
     None,
   )
-  let mut return_type = IRType::Bottom
+  let return_types = Array::make(ci.code.length() + 1, IRType::Bottom)
   let mut changed = true
   let mut iterations = 0
   while changed && iterations <= cfg.blocks.length() + 2 {
@@ -129,16 +244,19 @@ pub fn infer_code_info(ci : CodeInfo, cfg : CFG) -> InferenceResult {
           continue
         }
         match block_outputs[pred] {
-          Some(out) =>
+          Some(out) => {
+            let edge_slots = out.copy()
+            refine_edge_slots(ci, cfg, pred, b, edge_slots, ssa_types)
             match merged {
-              None => merged = Some(out.copy())
+              None => merged = Some(edge_slots)
               Some(current) => {
                 for slot in 1..<=slot_count {
-                  current[slot] = current[slot].join(out[slot])
+                  current[slot] = current[slot].join(edge_slots[slot])
                 }
                 merged = Some(current)
               }
             }
+          }
           None => ()
         }
       }
@@ -160,11 +278,24 @@ pub fn infer_code_info(ci : CodeInfo, cfg : CFG) -> InferenceResult {
           continue
         }
         let statement = ci.code[inst - 1]
-        let stmt_type = infer_statement(statement, slots, ssa_types, inst)
+        let stmt_type = infer_statement(
+          statement, slots, ssa_types, inst, environment, return_cache, call_stack,
+        )
         ssa_types[inst] = stmt_type
         match statement {
-          IRStatement::Return(Some(_)) | IRStatement::Return(None) =>
-            return_type = return_type.join(stmt_type)
+          IRStatement::Return(value) => {
+            let returned = match value {
+              Some(returned_value) =>
+                inferred_return_type(
+                  infer_value(
+                    returned_value, slots, ssa_types, inst, environment, return_cache,
+                    call_stack,
+                  ),
+                )
+              None => IRType::Nothing
+            }
+            return_types[inst] = returned
+          }
           _ => ()
         }
       }
@@ -181,6 +312,13 @@ pub fn infer_code_info(ci : CodeInfo, cfg : CFG) -> InferenceResult {
       None => ()
     }
   }
+  let returned_types : Array[IRType] = []
+  for inst in 1..<=ci.code.length() {
+    if !types_equal(return_types[inst], IRType::Bottom) {
+      returned_types.push(return_types[inst])
+    }
+  }
+  let return_type = union_type(returned_types)
   { ssa_types, slot_types: final_slots, return_type, iterations, }
 }
 
@@ -190,24 +328,49 @@ fn infer_statement(
   slots : Array[IRType],
   ssa_types : Array[IRType],
   inst : Int32,
+  environment : MethodEnvironment,
+  return_cache : Map[String, Ref[IRType]],
+  call_stack : Array[String],
 ) -> IRType {
   match statement {
-    IRStatement::Other(value) => infer_value(value, slots, ssa_types, inst)
-    IRStatement::Expr(expr) => infer_expr(expr, slots, ssa_types, inst)
-    IRStatement::Return(value) =>
+    IRStatement::Other(value) =>
+      infer_value(
+        value, slots, ssa_types, inst, environment, return_cache, call_stack,
+      )
+    IRStatement::Expr(expr) =>
+      infer_expr(
+        expr, slots, ssa_types, inst, environment, return_cache, call_stack,
+      )
+    IRStatement::Return(value) => {
       match value {
-        Some(value) => infer_value(value, slots, ssa_types, inst)
-        None => IRType::Nothing
+        Some(value) =>
+          ignore(
+            infer_value(
+              value, slots, ssa_types, inst, environment, return_cache, call_stack,
+            ),
+          )
+        None => ()
       }
+      // 终结符语句本身没有 SSA 值；返回值类型记录在 rettype。
+      IRType::Any
+    }
     IRStatement::GotoIfNot(cond=value, ..) => {
-      ignore(infer_value(value, slots, ssa_types, inst))
-      IRType::Nothing
+      ignore(
+        infer_value(
+          value, slots, ssa_types, inst, environment, return_cache, call_stack,
+        ),
+      )
+      IRType::Any
     }
     IRStatement::Enter(scope=Some(value), ..) => {
-      ignore(infer_value(value, slots, ssa_types, inst))
-      IRType::Nothing
+      ignore(
+        infer_value(
+          value, slots, ssa_types, inst, environment, return_cache, call_stack,
+        ),
+      )
+      IRType::Any
     }
-    _ => IRType::Nothing
+    _ => IRType::Any
   }
 }
 
@@ -217,9 +380,27 @@ fn infer_value(
   slots : Array[IRType],
   ssa_types : Array[IRType],
   inst : Int32,
+  environment : MethodEnvironment,
+  return_cache : Map[String, Ref[IRType]],
+  call_stack : Array[String],
 ) -> IRType {
   match value {
-    IRValue::Literal(literal) => literal_type(literal)
+    IRValue::Literal(IRLiteral::Nothing) => const_type("nothing", "Nothing")
+    IRValue::Literal(literal) => {
+      let ty = literal_type(literal)
+      let value = match literal {
+        IRLiteral::Int64(value) => value.to_string()
+        IRLiteral::Int32(value) => value.to_string()
+        IRLiteral::Int16(value) => value.to_string()
+        IRLiteral::Int8(value) => value.to_string()
+        IRLiteral::UInt64(value) => value.to_string()
+        IRLiteral::UInt32(value) => value.to_string()
+        IRLiteral::UInt16(value) => value.to_string()
+        IRLiteral::UInt8(value) => value.to_int().to_string()
+        _ => "literal@" + inst.to_string()
+      }
+      const_type(value, ir_type_name(ty))
+    }
     IRValue::Slot(slot) =>
       if slot.id >= 1 && slot.id < slots.length() {
         slots[slot.id]
@@ -232,8 +413,21 @@ fn infer_value(
       } else {
         IRType::Any
       }
-    IRValue::Module(_) => IRType::Module
-    IRValue::Expr(expr) => infer_expr(expr, slots, ssa_types, inst)
+    IRValue::Module(name) => const_type("Module(" + name + ")", "Module")
+    IRValue::Global(global) if global.name == "nothing" =>
+      const_type("nothing", "Nothing")
+    IRValue::Global(global) =>
+      const_type(global.module_name + "." + global.name, "Any")
+    IRValue::Quote(inner) =>
+      match inner {
+        IRValue::Symbol(_) => IRType::Symbol
+        _ => IRType::Any
+      }
+    IRValue::Symbol(_) => IRType::Symbol
+    IRValue::Expr(expr) =>
+      infer_expr(
+        expr, slots, ssa_types, inst, environment, return_cache, call_stack,
+      )
     _ => IRType::Any
   }
 }
@@ -244,10 +438,21 @@ fn infer_expr(
   slots : Array[IRType],
   ssa_types : Array[IRType],
   inst : Int32,
+  environment : MethodEnvironment,
+  return_cache : Map[String, Ref[IRType]],
+  call_stack : Array[String],
 ) -> IRType {
   match expr.head {
     "=" if expr.args.length() >= 2 => {
-      let ty = infer_value(expr.args[1], slots, ssa_types, inst)
+      let ty = infer_value(
+        expr.args[1],
+        slots,
+        ssa_types,
+        inst,
+        environment,
+        return_cache,
+        call_stack,
+      )
       match expr.args[0] {
         IRValue::Slot(slot) if slot.id >= 1 && slot.id < slots.length() =>
           slots[slot.id] = ty
@@ -257,27 +462,491 @@ fn infer_expr(
     }
     "call" if expr.args.length() >= 2 => {
       for arg in expr.args {
-        ignore(infer_value(arg, slots, ssa_types, inst))
+        ignore(
+          infer_value(
+            arg, slots, ssa_types, inst, environment, return_cache, call_stack,
+          ),
+        )
       }
-      match expr.args[0] {
-        IRValue::Global(global) if global.name == "typeassert" =>
+      let callee = callee_name(expr.args[0], ssa_types)
+      let argument_types : Array[IRType] = []
+      for i in 1..<expr.args.length() {
+        let value_type = infer_value(
+          expr.args[i],
+          slots,
+          ssa_types,
+          inst,
+          environment,
+          return_cache,
+          call_stack,
+        )
+        if callee == Some("getindex") && i == 2 {
+          argument_types.push(value_type)
+        } else {
+          argument_types.push(widen_const(value_type))
+        }
+      }
+      match callee {
+        Some("typeassert") =>
           if expr.args.length() >= 3 {
-            type_ref(expr.args[2]).unwrap_or(IRType::Any)
+            type_ref_with_types(expr.args[2], ssa_types).unwrap_or(IRType::Any)
           } else {
             IRType::Any
           }
-        IRValue::Global(global) if global.name == "isa" => IRType::Bool
-        IRValue::Global(global) if global.name == "isdefined" => IRType::Bool
-        _ => IRType::Any
+        Some(
+          "isa"
+          | "isdefined"
+          | "isdefinedglobal"
+          | "<"
+          | "<="
+          | ">"
+          | ">="
+          | "=="
+          | "==="
+          | "!="
+          | "!==",
+        ) => IRType::Bool
+        Some("^") if argument_types.length() >= 1 &&
+          types_equal(argument_types[0], IRType::String) => IRType::String
+        Some("*") if !argument_types.is_empty() &&
+          types_equal(argument_types[0], IRType::String) => IRType::String
+        Some("+" | "-" | "*" | "^" | "%" | "div" | "rem" | "min" | "max") =>
+          arithmetic_type(argument_types)
+        Some("/") => IRType::Float64
+        Some("!") => IRType::Bool
+        Some("string") => IRType::String
+        Some("length") if argument_types.length() >= 1 &&
+          types_equal(argument_types[0], IRType::String) => IRType::Int64
+        Some("tuple") => IRType::PartialTuple(argument_types)
+        Some("vect") => {
+          let mut element_type = IRType::Bottom
+          for ty in argument_types {
+            element_type = element_type.join(ty)
+          }
+          IRType::Vector(element_type)
+        }
+        Some("getindex") if argument_types.length() >= 2 =>
+          index_type(argument_types[0], argument_types[1])
+        Some(name) =>
+          infer_user_call(
+            name, argument_types, environment, return_cache, call_stack,
+          )
+        None => IRType::Any
       }
     }
     "syntaxinert" | "inert" | "quote" | "meta" => IRType::Any
     _ => {
       for arg in expr.args {
-        ignore(infer_value(arg, slots, ssa_types, inst))
+        ignore(
+          infer_value(
+            arg, slots, ssa_types, inst, environment, return_cache, call_stack,
+          ),
+        )
       }
       IRType::Any
     }
+  }
+}
+
+///|
+fn callee_name(callee : IRValue, ssa_types : Array[IRType]) -> String? {
+  fn normalize(name : String) -> String {
+    if name.has_prefix(":") {
+      name[1:].to_string()
+    } else {
+      name
+    }
+  }
+  match callee {
+    IRValue::Global(global) => Some(normalize(global.name))
+    IRValue::SSA(ssa) =>
+      if ssa.id >= 1 && ssa.id < ssa_types.length() {
+        match ssa_types[ssa.id] {
+          IRType::Const(text, _) => {
+            let parts = text.split(".").to_array()
+            if parts.is_empty() {
+              None
+            } else {
+              Some(normalize(parts[parts.length() - 1].to_string()))
+            }
+          }
+          _ => None
+        }
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+fn infer_user_call(
+  name : String,
+  argument_types : Array[IRType],
+  environment : MethodEnvironment,
+  return_cache : Map[String, Ref[IRType]],
+  call_stack : Array[String],
+) -> IRType {
+  let methods = environment.methods.get(name).unwrap_or([])
+  let matching = methods.filter(fn(ci) {
+    ci.nargs == argument_types.length() + 1
+  })
+  if matching.is_empty() {
+    return IRType::Any
+  }
+  if matching.length() > 1 {
+    // 多分派需要参数类型与方法签名的子类型匹配；当前只处理唯一 arity。
+    return IRType::Any
+  }
+  let ci = matching[0]
+  let key = name + "(" + argument_types.map(ir_type_name).join(",") + ")"
+  match return_cache.get(key) {
+    Some(summary) => return summary.val
+    None => ()
+  }
+  let summary = Ref(IRType::Bottom)
+  return_cache.set(key, summary)
+  call_stack.push(name)
+  let cfg = compute_cfg(ci)
+  let result = infer_code_info_state(
+    ci, cfg, argument_types, environment, return_cache, call_stack,
+  )
+  ignore(call_stack.pop())
+  summary.val = result.return_type()
+  result.return_type()
+}
+
+///|
+fn index_type(container : IRType, index : IRType) -> IRType {
+  match (container, index) {
+    (IRType::Tuple(parts), IRType::Const(value, _)) => {
+      let index = @string.parse_int(value) catch { _ => 0 }
+      if index >= 1 && index <= parts.length() {
+        widen_const(parts[index - 1])
+      } else {
+        IRType::Any
+      }
+    }
+    (IRType::Tuple(_), IRType::Int64) => IRType::Any
+    (IRType::PartialTuple(parts), index) =>
+      index_type(IRType::Tuple(parts), index)
+    (IRType::Vector(element), _) => element
+    _ => IRType::Any
+  }
+}
+
+///|
+fn arithmetic_type(types : Array[IRType]) -> IRType {
+  if types.is_empty() ||
+    types.any(fn(ty) {
+      !is_numeric_type(ty) && !types_equal(ty, IRType::Bottom)
+    }) {
+    return IRType::Any
+  }
+  if types.any(fn(ty) { types_equal(ty, IRType::Any) }) {
+    return IRType::Any
+  }
+  if types.any(fn(ty) { types_equal(ty, IRType::Float64) }) {
+    return IRType::Float64
+  }
+  if types.any(fn(ty) { types_equal(ty, IRType::Float32) }) {
+    return IRType::Float32
+  }
+  if types.all(is_integer_type) {
+    if types.any(fn(ty) { types_equal(ty, IRType::Int64) }) {
+      return IRType::Int64
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::UInt64) }) {
+      return IRType::UInt64
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::Int32) }) {
+      return IRType::Int32
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::UInt32) }) {
+      return IRType::UInt32
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::Int16) }) {
+      return IRType::Int16
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::UInt16) }) {
+      return IRType::UInt16
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::Int8) }) {
+      return IRType::Int8
+    }
+    if types.any(fn(ty) { types_equal(ty, IRType::UInt8) }) {
+      return IRType::UInt8
+    }
+    return IRType::Int64
+  }
+  let first = types[0]
+  if types.all(fn(ty) { types_equal(ty, first) }) {
+    return first
+  }
+  // 有符号/无符号混合及宽整数提升尚未建模。
+  IRType::Any
+}
+
+///|
+fn is_numeric_type(ty : IRType) -> Bool {
+  if is_integer_type(ty) {
+    true
+  } else {
+    match ty {
+      IRType::Float64 | IRType::Float32 => true
+      _ => false
+    }
+  }
+}
+
+///|
+fn is_integer_type(ty : IRType) -> Bool {
+  is_signed_integer(ty) ||
+  is_unsigned_integer(ty) ||
+  types_equal(ty, IRType::Bool)
+}
+
+///|
+fn is_signed_integer(ty : IRType) -> Bool {
+  match ty {
+    IRType::Int64 | IRType::Int32 | IRType::Int16 | IRType::Int8 => true
+    _ => false
+  }
+}
+
+///|
+fn is_unsigned_integer(ty : IRType) -> Bool {
+  match ty {
+    IRType::UInt64 | IRType::UInt32 | IRType::UInt16 | IRType::UInt8 => true
+    _ => false
+  }
+}
+
+///|
+pub fn ir_type_name(ty : IRType) -> String {
+  match ty {
+    IRType::Bottom => "Bottom"
+    IRType::Any => "Any"
+    IRType::Nothing => "Nothing"
+    IRType::Bool => "Bool"
+    IRType::Int64 => "Int64"
+    IRType::Int32 => "Int32"
+    IRType::Int16 => "Int16"
+    IRType::Int8 => "Int8"
+    IRType::UInt64 => "UInt64"
+    IRType::UInt32 => "UInt32"
+    IRType::UInt16 => "UInt16"
+    IRType::UInt8 => "UInt8"
+    IRType::Float64 => "Float64"
+    IRType::Float32 => "Float32"
+    IRType::String => "String"
+    IRType::Char => "Char"
+    IRType::Module => "Module"
+    IRType::Const(_, _) => "Const"
+    IRType::Symbol => "Symbol"
+    IRType::Named(name) => name
+    IRType::Union(parts) => "Union{" + parts.map(ir_type_name).join(", ") + "}"
+    IRType::Tuple(parts) =>
+      "Tuple{" + parts.map(widen_const).map(ir_type_name).join(", ") + "}"
+    IRType::PartialTuple(parts) =>
+      "Core.PartialStruct(Tuple{" +
+      parts.map(widen_const).map(ir_type_name).join(", ") +
+      "})"
+    IRType::Vector(element) => "Vector{" + ir_type_name(element) + "}"
+  }
+}
+
+///|
+pub fn ir_type_from_name(name : String) -> IRType {
+  match name {
+    "Any" => IRType::Any
+    "Nothing" => IRType::Nothing
+    "Bool" => IRType::Bool
+    "Int64" => IRType::Int64
+    "Int32" => IRType::Int32
+    "Int16" => IRType::Int16
+    "Int8" => IRType::Int8
+    "UInt64" => IRType::UInt64
+    "UInt32" => IRType::UInt32
+    "UInt16" => IRType::UInt16
+    "UInt8" => IRType::UInt8
+    "Float64" => IRType::Float64
+    "Float32" => IRType::Float32
+    "String" => IRType::String
+    "Char" => IRType::Char
+    "Module" => IRType::Module
+    _ => IRType::Named(name)
+  }
+}
+
+///|
+fn union_type(types : Array[IRType]) -> IRType {
+  let parts : Array[IRType] = []
+  for ty in types {
+    match ty {
+      IRType::Bottom => ()
+      IRType::Any => return IRType::Any
+      IRType::Union(inner) =>
+        for part in inner {
+          if !parts.any(fn(existing) { types_equal(existing, part) }) {
+            parts.push(part)
+          }
+        }
+      _ =>
+        if !parts.any(fn(existing) { types_equal(existing, ty) }) {
+          parts.push(ty)
+        }
+    }
+  }
+  if parts.is_empty() {
+    IRType::Bottom
+  } else if parts.length() == 1 {
+    parts[0]
+  } else {
+    parts.sort_by(fn(a, b) { ir_type_name(a).compare(ir_type_name(b)) })
+    IRType::Union(parts)
+  }
+}
+
+///|
+fn widen_const(ty : IRType) -> IRType {
+  match ty {
+    IRType::Const(_, name) => ir_type_from_name(name)
+    IRType::Union(parts) => union_type(parts.map(widen_const))
+    other => other
+  }
+}
+
+///|
+fn const_type(value : String, widened : String) -> IRType {
+  IRType::Const(value, widened)
+}
+
+///|
+fn inferred_return_type(ty : IRType) -> IRType {
+  match ty {
+    IRType::Const(_, name) if name == "Nothing" => IRType::Nothing
+    IRType::Const(_, name) => ir_type_from_name(name)
+    IRType::PartialTuple(parts) => IRType::Tuple(parts.map(widen_const))
+    other => other
+  }
+}
+
+///|
+/// 将 GotoIfNot 的条件事实应用到目标边（dest 为 false 分支）。
+fn refine_edge_slots(
+  ci : CodeInfo,
+  cfg : CFG,
+  pred : Int32,
+  target : Int32,
+  slots : Array[IRType],
+  ssa_types : Array[IRType],
+) -> Unit {
+  if pred < 1 || pred > cfg.blocks.length() {
+    return
+  }
+  let range = cfg.blocks[pred - 1].range
+  let last = range.last
+  if last < 1 || last > ci.code.length() {
+    return
+  }
+  match ci.code[last - 1] {
+    IRStatement::GotoIfNot(cond=value, dest~) => {
+      let false_branch = block_for_instruction(cfg, dest) == target
+      let fallthrough = pred < cfg.blocks.length() && target == pred + 1
+      if false_branch && !fallthrough {
+        refine_condition_slots(value, slots, ssa_types, ci, last, false)
+      } else if fallthrough && !false_branch {
+        refine_condition_slots(value, slots, ssa_types, ci, last, true)
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
+fn block_for_instruction(cfg : CFG, inst : Int32) -> Int32 {
+  if inst < 1 || inst > cfg.inst_blocks.length() {
+    0
+  } else {
+    cfg.inst_blocks[inst - 1]
+  }
+}
+
+///|
+fn refine_condition_slots(
+  value : IRValue,
+  slots : Array[IRType],
+  ssa_types : Array[IRType],
+  ci : CodeInfo,
+  inst : Int32,
+  condition : Bool,
+) -> Unit {
+  let condition_value = match value {
+    IRValue::SSA(ssa) if ssa.id >= 1 && ssa.id <= ci.code.length() =>
+      match statement_value(ci.code[ssa.id - 1]) {
+        Some(inner) => inner
+        None => value
+      }
+    _ => value
+  }
+  match condition_value {
+    IRValue::Expr(expr) if expr.head == "call" && expr.args.length() >= 3 =>
+      match callee_name(expr.args[0], ssa_types) {
+        Some("isa") if condition =>
+          match unassigned_slot(expr.args[1], ci, inst) {
+            Some(slot) =>
+              match type_ref_with_types(expr.args[2], ssa_types) {
+                Some(ty) if slot >= 1 && slot < slots.length() =>
+                  slots[slot] = narrow_type(slots[slot], ty)
+                _ => ()
+              }
+            None => ()
+          }
+        _ => ()
+      }
+    _ => ()
+  }
+}
+
+///|
+fn statement_value(statement : IRStatement) -> IRValue? {
+  match statement {
+    IRStatement::Other(value) => Some(value)
+    IRStatement::Expr(expr) => Some(IRValue::Expr(expr))
+    _ => None
+  }
+}
+
+///|
+fn narrow_type(current : IRType, tested : IRType) -> IRType {
+  match (current, tested) {
+    (IRType::Any, ty) => ty
+    (current, tested) if types_equal(current, tested) => current
+    (IRType::Bottom, _) => IRType::Bottom
+    // 完整类型格的 meet 尚未建模；无法证明互斥时保留 tested 的上界
+    // 仅适用于当前槽为 Any 的常见参数收窄，其他情况不做激进改写。
+    (current, _) => current
+  }
+}
+
+///|
+/// 仅当条件直接测试槽，或测试由该槽最近一次赋值得到的 SSA 时收窄。
+fn unassigned_slot(value : IRValue, ci : CodeInfo, inst : Int32) -> Int32? {
+  match value {
+    IRValue::Slot(slot) => Some(slot.id)
+    IRValue::SSA(ssa) if ssa.id >= 1 &&
+      ssa.id < inst &&
+      ssa.id <= ci.code.length() =>
+      match statement_value(ci.code[ssa.id - 1]) {
+        Some(IRValue::Expr(expr)) if expr.head == "=" && expr.args.length() >= 2 =>
+          match expr.args[0] {
+            IRValue::Slot(slot) => Some(slot.id)
+            _ => None
+          }
+        _ => None
+      }
+    _ => None
   }
 }
 
@@ -305,27 +974,51 @@ fn literal_type(literal : IRLiteral) -> IRType {
 ///|
 fn type_ref(value : IRValue) -> IRType? {
   match value {
-    IRValue::Global(global) =>
-      match global.name {
-        "Any" => Some(IRType::Any)
-        "Nothing" => Some(IRType::Nothing)
-        "Bool" => Some(IRType::Bool)
-        "Int64" => Some(IRType::Int64)
-        "Int32" => Some(IRType::Int32)
-        "Int16" => Some(IRType::Int16)
-        "Int8" => Some(IRType::Int8)
-        "UInt64" => Some(IRType::UInt64)
-        "UInt32" => Some(IRType::UInt32)
-        "UInt16" => Some(IRType::UInt16)
-        "UInt8" => Some(IRType::UInt8)
-        "Float64" => Some(IRType::Float64)
-        "Float32" => Some(IRType::Float32)
-        "String" => Some(IRType::String)
-        "Char" => Some(IRType::Char)
-        "Module" => Some(IRType::Module)
+    IRValue::Global(global) => type_name_ref(global.name)
+    _ => None
+  }
+}
+
+///|
+/// 类型参数常先物化成 `%t = GlobalRef(TestMod, :Int64)`。
+fn type_ref_with_types(value : IRValue, ssa_types : Array[IRType]) -> IRType? {
+  match value {
+    IRValue::SSA(ssa) if ssa.id >= 1 && ssa.id < ssa_types.length() =>
+      match ssa_types[ssa.id] {
+        IRType::Const(text, _) => {
+          let parts = text.split(".").to_array()
+          if parts.is_empty() {
+            None
+          } else {
+            type_name_ref(parts[parts.length() - 1].to_string())
+          }
+        }
         _ => None
       }
-    _ => None
+    _ => type_ref(value)
+  }
+}
+
+///|
+fn type_name_ref(name : String) -> IRType? {
+  match name {
+    "Any" => Some(IRType::Any)
+    "Nothing" => Some(IRType::Nothing)
+    "Bool" => Some(IRType::Bool)
+    "Int64" => Some(IRType::Int64)
+    "Int32" => Some(IRType::Int32)
+    "Int16" => Some(IRType::Int16)
+    "Int8" => Some(IRType::Int8)
+    "UInt64" => Some(IRType::UInt64)
+    "UInt32" => Some(IRType::UInt32)
+    "UInt16" => Some(IRType::UInt16)
+    "UInt8" => Some(IRType::UInt8)
+    "Float64" => Some(IRType::Float64)
+    "Float32" => Some(IRType::Float32)
+    "String" => Some(IRType::String)
+    "Char" => Some(IRType::Char)
+    "Module" => Some(IRType::Module)
+    _ => Some(IRType::Named(name))
   }
 }
 

@@ -133,6 +133,80 @@ fn format_lowered_codeinfo(
 }
 
 ///|
+fn format_lowered_inference(
+  ir : @julia_lowering.LinearIR,
+  argument_types : Array[@julia_compiler.IRType],
+  environment : @julia_compiler.MethodEnvironment,
+) -> String {
+  let nested = collect_codeinfo_irs(ir)
+  if nested.is_empty() {
+    let ci = @julia_compiler.code_info_from_linear(ir)
+    let cfg = @julia_compiler.compute_cfg(ci)
+    let result = @julia_compiler.infer_code_info_with_environment(
+      ci, cfg, argument_types, environment,
+    )
+    return @julia_compiler.format_inference_result(ci, result)
+  }
+  let mut out = ""
+  for child in nested {
+    let ci = @julia_compiler.code_info_from_linear(child)
+    let cfg = @julia_compiler.compute_cfg(ci)
+    let result = @julia_compiler.infer_code_info_with_environment(
+      ci, cfg, argument_types, environment,
+    )
+    out += "METHOD BEGIN\n"
+    out += @julia_compiler.format_inference_result(ci, result)
+    out += "METHOD END\n"
+  }
+  out
+}
+
+///|
+fn register_method_codeinfos(
+  tree : @julia_lowering.SyntaxTree,
+  environment : @julia_compiler.MethodEnvironment,
+) -> Unit {
+  match tree.code_info_value() {
+    Some(ir) => {
+      for statement in ir.statements() {
+        register_method_codeinfos(statement, environment)
+      }
+      return
+    }
+    None => ()
+  }
+  let children = tree.children()
+  let is_define = tree.head() == "define_method" ||
+    (
+      tree.head() == "call" &&
+      children.length() >= 4 &&
+      children[0].head() == "core" &&
+      children[0].value_option() == "define_method"
+    )
+  if is_define && children.length() >= 3 {
+    let name_index = if tree.head() == "define_method" { 0 } else { 2 }
+    let name_tree = children[name_index]
+    let raw_name = name_tree.value_option()
+    let name = if raw_name.has_prefix(":") {
+      raw_name[1:].to_string()
+    } else {
+      raw_name
+    }
+    match children[children.length() - 1].code_info_value() {
+      Some(method_ir) if !name.is_empty() =>
+        environment.register(
+          name,
+          @julia_compiler.code_info_from_linear(method_ir),
+        )
+      _ => ()
+    }
+  }
+  for child in tree.children() {
+    register_method_codeinfos(child, environment)
+  }
+}
+
+///|
 fn emit_codeinfo_validation(
   ci : @julia_compiler.CodeInfo,
   case_label : String,
@@ -210,6 +284,7 @@ fn main {
       args[i] == "expr-cases" ||
       args[i] == "lower-ir" ||
       args[i] == "codeinfo-ir" ||
+      args[i] == "infer-ir" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
       args[i] == "bench" ||
@@ -408,7 +483,7 @@ fn main {
         let source = stream.text_bytes()
         println(@jl.syntax_node_to_expr(tree, source).to_json())
       }
-    "lower-ir" | "codeinfo-ir" => {
+    "lower-ir" | "codeinfo-ir" | "infer-ir" => {
       let verify_codeinfo = args.any(fn(arg) { arg == "--verify" })
       let dominance_codeinfo = args.any(fn(arg) { arg == "--dominance" })
       // Batch lowering baseline: one recorded TSV case per line (see
@@ -484,6 +559,16 @@ fn main {
                 }
               }
             }
+            let argument_types : Array[@julia_compiler.IRType] = []
+            if command == "infer-ir" && fields.length() > 10 {
+              if !fields[10].trim().is_empty() {
+                for name in fields[10].split(",").to_array() {
+                  argument_types.push(
+                    @julia_compiler.ir_type_from_name(name.trim().to_string()),
+                  )
+                }
+              }
+            }
             let rendered = if diags.is_empty() {
               let lowered = @julia_lowering.lower_expr_with_source_info(
                 statement,
@@ -501,6 +586,37 @@ fn main {
                   dominance=dominance_codeinfo,
                   case_label,
                 )
+              } else if command == "infer-ir" {
+                let environment = @julia_compiler.MethodEnvironment::new()
+                if !preamble.is_empty() {
+                  match @julia_lowering.parse_source_value(preamble, version~) {
+                    Some(pre) => {
+                      let expanded_pre = static_macros.expand(pre)
+                      let mut pre_statements = validation_statements(
+                        expanded_pre,
+                      )
+                      if pre_statements.is_empty() {
+                        pre_statements = [last_source_expr(expanded_pre)]
+                      }
+                      for pre_statement in pre_statements {
+                        let preamble_ir = @julia_lowering.lower_expr_with_source_info(
+                          pre_statement,
+                          preamble,
+                          filename="",
+                          flisp_compat=false,
+                        )
+                        for statement in preamble_ir.statements() {
+                          register_method_codeinfos(statement, environment)
+                        }
+                      }
+                    }
+                    None => ()
+                  }
+                }
+                for statement in lowered.statements() {
+                  register_method_codeinfos(statement, environment)
+                }
+                format_lowered_inference(lowered, argument_types, environment)
               } else {
                 @julia_lowering.print_ir(
                   lowered,

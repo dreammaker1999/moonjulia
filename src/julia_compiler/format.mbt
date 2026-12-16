@@ -29,6 +29,25 @@ pub fn format_code_info(
 }
 
 ///|
+pub fn format_inference_result(
+  ci : CodeInfo,
+  result : InferenceResult,
+) -> String {
+  let out = StringBuilder::new()
+  out.write_string("INFER ret=")
+  out.write_string(ir_type_name(result.return_type()))
+  out.write_char('\n')
+  for i in 1..<=ci.code.length() {
+    out.write_string("ssa ")
+    out.write_string(i.to_string())
+    out.write_char(' ')
+    out.write_string(ir_type_name(result.ssa_type(i)))
+    out.write_char('\n')
+  }
+  out.to_string()
+}
+
+///|
 fn format_ci(out : StringBuilder, ci : CodeInfo) -> Unit {
   out.write_string("CODEINFO id=0 module=")
   out.write_string(ci.module_name)

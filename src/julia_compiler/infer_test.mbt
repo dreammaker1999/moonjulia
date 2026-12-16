@@ -26,7 +26,7 @@ test "infer literal assignment typeassert and conservative calls" {
   ci.ssavaluetypes = 3
   let cfg = compute_cfg(ci)
   let result = infer_code_info(ci, cfg)
-  assert_eq(result.slot_type(2), IRType::Int64)
+  assert_eq(result.slot_type(2), IRType::Const("1", "Int64"))
   assert_eq(result.ssa_type(2), IRType::String)
   assert_eq(result.return_type(), IRType::String)
 
@@ -60,6 +60,75 @@ test "infer joins return types across branches" {
   ]
   ci.ssavaluetypes = 5
   let result = infer_code_info(ci, compute_cfg(ci))
-  assert_eq(result.return_type(), IRType::Any)
+  assert_eq(
+    result.return_type(),
+    IRType::Union([IRType::Int64, IRType::String]),
+  )
   assert_true(result.iterations() >= 1)
+}
+
+///|
+test "infer user call through method environment" {
+  let g = CodeInfo::new("Main")
+  g.slotnames = ["#self#", "x"]
+  g.nargs = 2
+  g.code = [
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [global_ref("unknown_builtin"), IRValue::Slot({ id: 2, })],
+      }),
+    ),
+    IRStatement::Return(Some(IRValue::SSA({ id: 1, }))),
+  ]
+  g.ssavaluetypes = 2
+  let f = CodeInfo::new("Main")
+  f.slotnames = ["#self#", "x"]
+  f.nargs = 2
+  f.code = [
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [global_ref("g"), IRValue::Slot({ id: 2, })],
+      }),
+    ),
+    IRStatement::Return(Some(IRValue::SSA({ id: 1, }))),
+  ]
+  f.ssavaluetypes = 2
+  let env = MethodEnvironment::new()
+  env.register("g", g)
+  let result = infer_code_info_with_environment(
+    f,
+    compute_cfg(f),
+    [IRType::Int64],
+    env,
+  )
+  assert_eq(result.return_type(), IRType::Any)
+
+  let arithmetic = CodeInfo::new("Main")
+  arithmetic.slotnames = ["#self#", "x"]
+  arithmetic.nargs = 2
+  arithmetic.code = [
+    IRStatement::Other(
+      IRValue::Expr(IRExpr::{
+        head: "call",
+        args: [
+          global_ref("+"),
+          IRValue::Slot({ id: 2, }),
+          IRValue::Literal(IRLiteral::Int64(1)),
+        ],
+      }),
+    ),
+    IRStatement::Return(Some(IRValue::SSA({ id: 1, }))),
+  ]
+  arithmetic.ssavaluetypes = 2
+  let env2 = MethodEnvironment::new()
+  env2.register("g", arithmetic)
+  let result2 = infer_code_info_with_environment(
+    f,
+    compute_cfg(f),
+    [IRType::Int64],
+    env2,
+  )
+  assert_eq(result2.return_type(), IRType::Int64)
 }

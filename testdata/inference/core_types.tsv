@@ -1,0 +1,38 @@
+core_types	1	-		YXJpdGg=		Zih4OjpJbnQ2NCk9eCsx		1		Int64
+core_types	2	-		bWl4ZWQ=		Zih4OjpJbnQ2NCx5OjpGbG9hdDY0KT14KnkrMS4w		1		Int64,Float64
+core_types	3	-		c3RyaW5ncG93		ZihzOjpTdHJpbmcsbjo6SW50NjQpPXNebg==		1		String,Int64
+core_types	4	-		Y29tcGFyZQ==		Zih4OjpJbnQ2NCx5OjpJbnQ2NCk9eDx5		1		Int64,Int64
+core_types	5	-		YnJhbmNo		Zih4OjpCb29sLHk6OkludDY0KT14ID8geSA6IDA=		1		Bool,Int64
+core_types	6	-		bG9jYWw=		Zih4OjpGbG9hdDY0KT0oeT14KjIuMDsgeSk=		1		Float64
+core_types	7	-		YXNzZXJ0		Zih4OjpBbnkpPXR5cGVhc3NlcnQoeCxJbnQ2NCkrMQ==		1		Any
+core_types	8	-		bm90aGluZw==		ZigpPW5vdGhpbmc=		1		
+core_types	9	-		Ym9vbA==		Zih4OjpCb29sLHk6OkJvb2wpPSF4IHx8IHk=		1		Bool,Bool
+core_types	10	-		ZGl2aWRl		Zih4OjpJbnQ2NCx5OjpJbnQ2NCk9eC95		1		Int64,Int64
+core_types	11	-		Y29uY2F0		ZihzOjpTdHJpbmcpPSJ4Iipz		1		String
+core_types	12	-		ZXF1aXY=		Zih4OjpBbnkseTo6QW55KT14PT09eQ==		1		Any,Any
+core_types	13	-		aXNhIG5hcnJvd2luZw==		Zih4OjpBbnkpPWlzYSh4LEludDY0KSA/IHgrMSA6IDA=		1		Any
+core_types	14	-		aW50ZmxvYXQ=		Zih4OjpJbnQ2NCk9eCswLjU=		1		Int64
+core_types	15	-		ZmxvYXQzMg==		Zih4OjpGbG9hdDMyKT14KjEuMGYw		1		Float32
+core_types	16	-		bWl4ZWQzMjY0		Zih4OjpJbnQzMix5OjpGbG9hdDY0KT14K3k=		1		Int32,Float64
+core_types	17	-		dW5pb24=		Zih4OjpCb29sKT14ID8gMSA6ICJzIg==		1		Bool
+core_types	18	-		bXVsdGk=		Zih4OjpJbnQ2NCk9eD4wID8geCA6ICh4PDAgPyAteCA6IDAp		1		Int64
+core_types	19	-		d2hpbGUtc2ltcGxl		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyB4LT0xOyBlbmQ7IHMp		1		Int64
+core_types	20	-		Y29uc3RzeW0=		ZigpPTphYmM=		1		
+core_types	21	-		Y2hhcg==		ZihjOjpDaGFyKT1j		1		Char
+core_types	22	-		aXNub3RoaW5n		Zih4OjpBbnkpPXg9PT1ub3RoaW5n		1		Any
+core_types	23	-		c3RyaW5nbGVu		ZihzOjpTdHJpbmcpPWxlbmd0aChzKQ==		1		String
+core_types	24	-		aW50MzI=		Zih4OjpJbnQzMik9eCsx		1		Int32
+core_types	25	-		dWludDhmbG9hdA==		Zih4OjpVSW50OCk9eCsxLjBmMA==		1		UInt8
+core_types	26	-		dHVwbGU=		Zih4OjpJbnQ2NCk9KHgsIDEuMCk=		1		Int64
+core_types	27	-		dHVwbGVpbmRleA==		Zih4OjpJbnQ2NCk9KHQ9KHgsIDEuMCk7IHRbMV0p		1		Int64
+core_types	28	-		YXJyYXk=		Zih4OjpJbnQ2NCk9W3gsIHgrMV0=		1		Int64
+core_types	29	-		YXJyYXlpbmRleA==		Zih4OjpJbnQ2NCk9KGE9W3gsIHgrMV07IGFbMV0p		1		Int64
+core_types	30	-		Y2FsYw==		Zih4OjpJbnQ2NCk9eCp4KzIqeCsx		1		Int64
+core_types	31	-		bW9k		Zih4OjpJbnQ2NCk9eCUz		1		Int64
+core_types	32	-		bWF4		Zih4OjpJbnQ2NCx5OjpJbnQ2NCk9bWF4KHgseSk=		1		Int64,Int64
+core_types	33	-		bm90		Zih4OjpCb29sKT0heA==		1		Bool
+core_types	34	-		c2hvcnRhbmQ=		Zih4OjpCb29sLHk6OkludDY0KT14ICYmIHk+MA==		1		Bool,Int64
+core_types	35	-		aWZub3RoaW5n		Zih4OjpCb29sKT14ID8gMSA6IG5vdGhpbmc=		1		Bool
+core_types	36	-		dXNlcmNhbGw=	Zyh4OjpJbnQ2NCk9eCsx	Zih4OjpJbnQ2NCk9Zyh4KQ==		1		Int64
+core_types	37	-		dXNlcmNhbGwy	Zyh4OjpJbnQ2NCk9eCoy	Zih4OjpJbnQ2NCk9Zyh4KSsx		1		Int64
+core_types	38	-		dXNlcmZsb2F0	Zyh4OjpJbnQ2NCk9eC8y	Zih4OjpJbnQ2NCk9Zyh4KQ==		1		Int64

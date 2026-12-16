@@ -127,12 +127,12 @@ fn compile_array_expr(
         emit_array_operand(compile_type_expression(args[0], ctx, ir), ctx, ir),
       )
     }
-    for i in start..<args.length() {
-      match compile_value(args[i], ctx, ir, true, false) {
-        Some(node) => call_args.push(emit_array_operand(node, ctx, ir))
-        None => ()
-      }
+    let element_args = if start < args.length() {
+      args[start:].to_array()
+    } else {
+      []
     }
+    call_args.append(compile_args(element_args, ctx, ir))
     finish_value_expression(
       SyntaxTree::node("call", call_args),
       ctx,
