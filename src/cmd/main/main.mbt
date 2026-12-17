@@ -416,6 +416,7 @@ fn main {
       args[i] == "bench-green" ||
       args[i] == "bench-rawparse" ||
       args[i] == "bench-lint" ||
+      args[i] == "bench-reparse" ||
       args[i] == "bench-encode" {
       command = args[i]
       command_index = i
@@ -919,6 +920,7 @@ fn main {
     | "bench-green"
     | "bench-rawparse"
     | "bench-lint"
+    | "bench-reparse"
     | "bench-encode" => {
       // `bench [iterations] <file>`: the file is the last argument unless it
       // is a bare iteration count.
@@ -940,6 +942,89 @@ fn main {
           println("failed to read input: \{args[args.length() - 1]}")
           return
         }
+      }
+      if command == "bench-reparse" {
+        let old = @jl.parse_all_stream(bench_text)
+        let bytes = @jl.SourceBytes::new(bench_text)
+        let mut edit_start = -1
+        let mut pos = 0
+        for node in old.output_nodes() {
+          if node.is_terminal() && node.kind() != @jl.k_tombstone {
+            let end = pos + node.byte_span
+            if edit_start < 0 && node.kind() == @jl.k_comment &&
+              pos + 2 <= end && bytes.byte(pos) == 35 &&
+              bytes.byte(pos + 1) != 61 {
+              edit_start = pos + 2
+            }
+            pos = end
+          }
+        }
+        if edit_start < 0 {
+          pos = 0
+          for node in old.output_nodes() {
+            if node.is_terminal() && node.kind() != @jl.k_tombstone {
+              let end = pos + node.byte_span
+              if edit_start < 0 && node.kind() == @jl.k_whitespace &&
+                end > pos {
+                edit_start = pos
+              }
+              pos = end
+            }
+          }
+        }
+        if edit_start < 0 {
+          println("bench-reparse: no reusable trivia leaf found")
+          return
+        }
+        let replacement = " "
+        let new_text = bytes.slice(0, edit_start) + replacement +
+          bytes.slice(edit_start, bytes.length())
+        let fresh = @jl.parse_all_stream(new_text)
+        let candidate = @jl.reparse_single_trivia_edit(
+          old, new_text, edit_start, edit_start,
+        )
+        match candidate {
+          None => {
+            println("bench-reparse: selected edit did not hit")
+            return
+          }
+          Some(stream) =>
+            if @jl.parse_output_fingerprint(stream) !=
+              @jl.parse_output_fingerprint(fresh) {
+              println("bench-reparse: candidate fingerprint mismatch")
+              return
+            }
+        }
+        let full_once = fn() -> Int32 {
+          let stream = @jl.parse_all_stream(new_text)
+          stream.output_nodes().length()
+        }
+        let incremental_once = fn() -> Int32 {
+          match @jl.reparse_single_trivia_edit(
+            old, new_text, edit_start, edit_start,
+          ) {
+            Some(stream) => stream.output_nodes().length()
+            None => 0
+          }
+        }
+        let mut checksum = 0
+        for _ in 0..<3 {
+          checksum += full_once() + incremental_once()
+        }
+        let full_start = @env.now()
+        for _ in 0..<iterations {
+          checksum += full_once()
+        }
+        let full_ms = (@env.now() - full_start).to_double()
+        let incremental_start = @env.now()
+        for _ in 0..<iterations {
+          checksum += incremental_once()
+        }
+        let incremental_ms = (@env.now() - incremental_start).to_double()
+        println(
+          "iterations=\{iterations} bytes=\{bytes.length()} edit_start=\{edit_start} full_total_ms=\{full_ms.to_string()} incremental_total_ms=\{incremental_ms.to_string()} checksum=\{checksum}",
+        )
+        return
       }
       // Warm up both lexer and parser code paths.
       let mut checksum = 0

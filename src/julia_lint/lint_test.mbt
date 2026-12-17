@@ -111,4 +111,7 @@ test "parse failure is explicit and never crashes" {
   let empty = @julia_lint.lint_source("", filename="empty.jl")
   assert_false(empty.parse_failed)
   assert_true(empty.findings.is_empty())
+  let literal = @julia_lint.lint_source("x = 'ab'\n")
+  assert_true(literal.parse_failed)
+  assert_eq(literal.parse_errors.length(), 1)
 }

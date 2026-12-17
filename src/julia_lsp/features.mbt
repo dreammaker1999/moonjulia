@@ -49,51 +49,95 @@ fn Document::parsed(self : Document) -> ParsedDocument {
   match self.cached_parse {
     Some(parsed) => parsed
     None => {
-      let stream = @julia_syntax.parse_all_stream(self.text)
-      @julia_syntax.validate_tokens(stream)
-      let initial = stream.diagnostics()
-      let root = if @julia_syntax.any_error(initial) {
-        None
-      } else {
-        let tree = @julia_syntax.build_expr_syntax_tree(stream)
-        if @julia_syntax.any_error(stream.diagnostics()) {
-          None
-        } else {
-          Some(tree)
-        }
-      }
-      let mut offset = 0
-      let whitespace_spans : Array[SourceRange] = []
-      for node in stream.output_nodes() {
-        if node.is_terminal() && node.kind() != @julia_syntax.k_tombstone {
-          let next = offset + node.byte_span
-          if node.kind() == @julia_syntax.k_whitespace ||
-            node.kind() == @julia_syntax.k_newline_ws {
-            let mut horizontal_start = offset
-            if node.kind() == @julia_syntax.k_newline_ws {
-              for i in offset..<next {
-                let b = stream.text_bytes().byte(i)
-                if b == 10 || b == 13 {
-                  horizontal_start = i + 1
-                }
+      let mut stream = None
+      match self.incremental_base {
+        Some(base) if base.text != self.text =>
+          match @julia_syntax.reparse_single_trivia_edit(
+            base.stream, self.text, base.edit_start, base.edit_end,
+          ) {
+            Some(candidate) => {
+              let mut accepted = true
+              if self.strict_incremental_oracle {
+                let fresh = @julia_syntax.parse_all_stream(self.text)
+                accepted =
+                  @julia_syntax.parse_output_fingerprint(candidate) ==
+                    @julia_syntax.parse_output_fingerprint(fresh)
+              }
+              if accepted {
+                self.incremental_token_hits += 1
+                stream = Some(candidate)
+              } else {
+                self.incremental_equivalence_rejects += 1
+                self.incremental_fallbacks += 1
               }
             }
-            // For newline-plus-indent tokens, only the horizontal suffix is
-            // editable by this fast path. Empty suffixes cover first input at
-            // the beginning of an otherwise unindented line.
-            whitespace_spans.push({ start: horizontal_start, end: next, })
+            None => self.incremental_fallbacks += 1
           }
-          offset = next
-        }
+        Some(_) => self.incremental_fallbacks += 1
+        None => if self.has_parsed { self.incremental_fallbacks += 1 }
       }
-      let parsed = {
-        root,
-        diagnostics: stream.diagnostics(),
-        whitespace_spans,
+      self.incremental_base = None
+      self.has_parsed = true
+      let parsed = match stream {
+        Some(candidate) => {
+          // Trivia-only reuse carries the old literal diagnostics forward;
+          // rerunning validate_tokens would append duplicates.
+          make_parsed_document(self.text, candidate)
+        }
+        None => {
+          let full = @julia_syntax.parse_all_stream(self.text)
+          make_parsed_document(self.text, full)
+        }
       }
       self.cached_parse = Some(parsed)
       parsed
     }
+  }
+}
+
+///|
+fn make_parsed_document(
+  text : String,
+  stream : @julia_syntax.ParseStream,
+) -> ParsedDocument {
+  let initial = stream.diagnostics()
+  let root = if @julia_syntax.any_error(initial) {
+    None
+  } else {
+    let tree = @julia_syntax.build_expr_syntax_tree(stream)
+    if @julia_syntax.any_error(stream.diagnostics()) {
+      None
+    } else {
+      Some(tree)
+    }
+  }
+  let mut offset = 0
+  let whitespace_spans : Array[SourceRange] = []
+  for node in stream.output_nodes() {
+    if node.is_terminal() && node.kind() != @julia_syntax.k_tombstone {
+      let next = offset + node.byte_span
+      if node.kind() == @julia_syntax.k_whitespace ||
+        node.kind() == @julia_syntax.k_newline_ws {
+        let mut horizontal_start = offset
+        if node.kind() == @julia_syntax.k_newline_ws {
+          for i in offset..<next {
+            let b = stream.text_bytes().byte(i)
+            if b == 10 || b == 13 {
+              horizontal_start = i + 1
+            }
+          }
+        }
+        whitespace_spans.push({ start: horizontal_start, end: next, })
+      }
+      offset = next
+    }
+  }
+  {
+    text,
+    stream,
+    root,
+    diagnostics: stream.diagnostics(),
+    whitespace_spans,
   }
 }
 

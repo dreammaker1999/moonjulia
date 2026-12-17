@@ -41,6 +41,13 @@ pub fn structure_text_position(Int32, Int32) -> TextPosition
 
 // Types and methods
 type Document
+pub fn Document::incremental_stats(Self) -> IncrementalStats
+
+pub struct IncrementalStats {
+  token_hits : Int32
+  fallbacks : Int32
+  equivalence_rejects : Int32
+}
 
 pub struct LanguageServer {
   documents : Map[String, Document]

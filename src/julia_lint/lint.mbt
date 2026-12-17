@@ -22,8 +22,9 @@ pub fn lint_source(
   settings~ : LintSettings = LintSettings::new(),
 ) -> LintOutput {
   let _ = filename
+  // parse_all_stream already performs literal validation; validating again
+  // would append duplicate diagnostics for malformed character/string tokens.
   let stream = @julia_syntax.parse_all_stream(source)
-  @julia_syntax.validate_tokens(stream)
   let diagnostics = stream.diagnostics()
   if @julia_syntax.any_error(diagnostics) {
     return { findings: [], parse_failed: true, parse_errors: diagnostics, }

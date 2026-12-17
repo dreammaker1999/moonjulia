@@ -785,6 +785,10 @@ pub fn parse_nary(ParseState, (ParseState) -> Unit, delimiters~ : Array[Kind], c
 
 pub fn parse_or(ParseState) -> Unit
 
+pub fn parse_output_fingerprint(ParseStream) -> String
+
+pub fn parse_output_node_count(ParseStream) -> Int32
+
 pub fn parse_pair(ParseState) -> Unit
 
 pub fn parse_paren(ParseState, check_identifiers? : Bool, has_unary_prefix? : Bool) -> Unit
@@ -856,6 +860,8 @@ pub fn recover_tokens(ParseState, (ParseState, Kind) -> Bool, flags? : Int32, ma
 pub fn release_positions(ParseStream, Array[ParseStreamPosition]) -> Unit
 
 pub fn remove_flags(Int32, Int32) -> Int32
+
+pub fn reparse_single_trivia_edit(ParseStream, String, Int32, Int32) -> ParseStream?
 
 pub fn reset_node_head(RawGreenNode, Kind?, Int32?) -> SyntaxHead
 

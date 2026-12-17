@@ -175,6 +175,7 @@ test "randomized whitespace edit chains match fresh diagnostics" {
   let doc = make_document(
     "file:///random-whitespace.jl", "function f(α)\n  x = α\n  y = 2\n  if length(x) == 0\n    return x\n  end\nend\ng = 😀\n",
     1,
+    strict_incremental_oracle=true,
   )
   ignore(published_diagnostics(doc))
   let mut seed = 17
@@ -215,6 +216,98 @@ test "randomized whitespace edit chains match fresh diagnostics" {
     assert_eq(doc.text, expected_text)
   }
   assert_true(reused > 0)
+}
+
+///|
+test "LSP consumes one verified incremental parse and counts fallbacks" {
+  let doc = make_document(
+    "file:///incremental.jl", "# comment\nfunction f()\n  x = 1\nend\n", 1,
+    strict_incremental_oracle=true,
+  )
+  ignore(published_diagnostics(doc))
+  let hits_before = doc.incremental_token_hits
+  let fallbacks_before = doc.incremental_fallbacks
+  let insertion = 5
+  let expected_text = _replace_range(doc.text, {
+    start: insertion,
+    end: insertion,
+  }, "  ")
+  doc.replace(insertion, insertion, "  ", 2)
+  ignore(published_diagnostics(doc))
+  assert_eq(doc.incremental_token_hits, hits_before + 1)
+  let parsed = doc.parsed()
+  let fresh = make_document(doc.uri, expected_text, 2)
+  let fresh_parsed = fresh.parsed()
+  assert_eq(
+    @julia_syntax.parse_output_fingerprint(parsed.stream),
+    @julia_syntax.parse_output_fingerprint(fresh_parsed.stream),
+  )
+
+  // A second edit before parsing cannot reuse the first edit's base. The LSP
+  // explicitly clears the pending base for multi-change batches as well.
+  doc.replace(insertion, insertion, " ", 3)
+  doc.replace(insertion + 1, insertion + 1, " ", 4)
+  ignore(published_diagnostics(doc))
+  assert_true(doc.incremental_fallbacks > fallbacks_before)
+
+  let code_offset = doc.text.find("x = 1").unwrap()
+  doc.replace(code_offset, code_offset + 1, "y", 5)
+  ignore(published_diagnostics(doc))
+  assert_true(doc.incremental_fallbacks > fallbacks_before)
+  assert_true(doc.text.contains("y = 1"))
+}
+
+///|
+test "default incremental path handles EOF diagnostics without stale positions" {
+  let doc = make_document("file:///eof-diag.jl", "if x  ", 1)
+  ignore(published_diagnostics(doc))
+  let hits_before = doc.incremental_token_hits
+  doc.replace(6, 6, " ", 2)
+  let actual = published_diagnostics(doc)
+  let fresh = make_document(doc.uri, doc.text, 2)
+  let expected = published_diagnostics(fresh)
+  assert_eq(actual.length(), expected.length())
+  for i in 0..<expected.length() {
+    assert_eq(actual[i].stringify(), expected[i].stringify())
+  }
+  assert_eq(doc.incremental_token_hits, hits_before)
+}
+
+///|
+test "literal diagnostics are not duplicated by LSP validation" {
+  let doc = make_document("file:///literal-diag.jl", "x = 'ab'\n", 1)
+  let diagnostics = published_diagnostics(doc)
+  let literal = diagnostics.filter(fn(item) {
+    field(Some(item), "source") == Some(json_string("julia-syntax"))
+  })
+  assert_eq(literal.length(), 1)
+}
+
+///|
+test "failed incremental equivalence is rejected and fully reparsed" {
+  let doc = make_document(
+    "file:///incremental-reject.jl", "# abc\nf(x)\n", 1,
+    strict_incremental_oracle=true,
+  )
+  ignore(published_diagnostics(doc))
+  let parsed = doc.parsed()
+  let nodes = parsed.stream.output
+  let root = nodes.length() - 1
+  let old = nodes[root]
+  nodes[root] = @julia_syntax.RawGreenNode::nonterminal(
+    old.kind(), old.flags() ^ 1, old.byte_span, old.node_span(),
+  )
+  let rejects_before = doc.incremental_equivalence_rejects
+  let hits_before = doc.incremental_token_hits
+  doc.replace(3, 3, "x", 2)
+  ignore(published_diagnostics(doc))
+  assert_eq(doc.incremental_equivalence_rejects, rejects_before + 1)
+  assert_eq(doc.incremental_token_hits, hits_before)
+  let fresh = make_document(doc.uri, doc.text, 2)
+  assert_eq(
+    @julia_syntax.parse_output_fingerprint(doc.parsed().stream),
+    @julia_syntax.parse_output_fingerprint(fresh.parsed().stream),
+  )
 }
 
 ///|
