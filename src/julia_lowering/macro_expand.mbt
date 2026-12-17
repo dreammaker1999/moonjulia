@@ -226,7 +226,7 @@ fn StaticMacroEnvironment::eval_statement(
         Some(@expr.Value::Bool(false)) => Some(@expr.Value::Nothing)
         _ => None
       }
-    @expr.Value::Expr(head="macrocall", args~) if static_call_name(args[0]).ends_with(
+    @expr.Value::Expr(head="macrocall", args~) if static_call_name(args[0]).has_suffix(
         "@legacy_quote_to_syntax",
       ) =>
       match macro_call_payload(args).get(0) {
@@ -260,7 +260,7 @@ fn StaticMacroEnvironment::eval_pure(
         _ => None
       }
     @expr.Value::Expr(head="string", args=children) => {
-      let out = StringBuilder::new()
+      let out = StringBuilder()
       for child in children {
         match self.eval_pure(child, values) {
           Some(@expr.Value::Str(text)) => out.write_string(text)
@@ -325,7 +325,7 @@ fn static_macro_name(signature : @expr.Value) -> String {
   }
   match callee {
     @expr.Value::Sym(name) =>
-      if name.starts_with("@") {
+      if name.has_prefix("@") {
         name
       } else {
         "@" + name

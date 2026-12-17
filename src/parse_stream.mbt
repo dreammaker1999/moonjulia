@@ -420,7 +420,7 @@ pub fn ParseStream::preceding_whitespace(
 /// offsets start at the token itself, while the parser's `next_byte` includes
 /// all trivia already copied to the output.
 pub fn ParseStream::token_first_byte(
-  self : ParseStream,
+  _self : ParseStream,
   token : RawToken,
 ) -> Int32 {
   token.start

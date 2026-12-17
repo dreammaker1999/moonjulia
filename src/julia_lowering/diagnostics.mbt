@@ -330,10 +330,10 @@ fn validate_quote_interpolation(
 }
 
 ///|
-fn quote_double_dollar(value : @expr.Value) -> Bool {
+fn _quote_double_dollar(value : @expr.Value) -> Bool {
   match value {
     @expr.Value::Expr(head="$", args=[@expr.Value::Expr(head="$", ..)]) => true
-    @expr.Value::Expr(args=children, ..) => children.any(quote_double_dollar)
+    @expr.Value::Expr(args=children, ..) => children.any(_quote_double_dollar)
     _ => false
   }
 }
@@ -606,7 +606,7 @@ fn walk_symbolic_labels(
         walk_symbolic_labels(child, labels, gotos, line, diagnostics)
       }
     }
-    @expr.Value::Expr(head="=", args=[lhs, rhs]) =>
+    @expr.Value::Expr(head="=", args=[_lhs, rhs]) =>
       if value_contains_head(rhs, "macrocall") && macrocall_is_label(rhs) {
         push_syntax_diag(
           diagnostics,
@@ -618,7 +618,7 @@ fn walk_symbolic_labels(
       } else {
         walk_symbolic_labels(rhs, labels, gotos, line, diagnostics)
       }
-    @expr.Value::Expr(args=children) =>
+    @expr.Value::Expr(args=children, ..) =>
       for child in children {
         walk_symbolic_labels(child, labels, gotos, line, diagnostics)
       }
@@ -648,7 +648,7 @@ fn macrocall_payload_name(value : @expr.Value) -> String {
 }
 
 ///|
-struct SyntaxScope {
+priv struct SyntaxScope {
   mut line : Int32
   mut span_line : Int32
   mut loop_depth : Int32
@@ -704,7 +704,7 @@ fn syntax_scope_nested(
 }
 
 ///|
-fn syntax_scope_at(scope : SyntaxScope, line : Int32) -> SyntaxScope {
+fn _syntax_scope_at(scope : SyntaxScope, line : Int32) -> SyntaxScope {
   let next = syntax_scope_nested(scope, scope.toplevel, scope.in_gscope)
   next.line = line
   next.span_line = line
@@ -1247,7 +1247,7 @@ fn validate_syntax_forms(
           "",
         )
       }
-    @expr.Value::Expr(head="module" | "baremodule", args=children) =>
+    @expr.Value::Expr(head="module" | "baremodule", args=_children) =>
       if value_contains_head(value, "$") {
         push_syntax_diag(
           diagnostics,
@@ -1318,13 +1318,6 @@ fn validate_syntax_forms(
       } else {
         validate_syntax_children(value, diagnostics, scope, "call")
       }
-    @expr.Value::Expr(head="macrocall", args~) if args.length() > 0 &&
-      macrocall_name(args[0]).contains("@opaque") =>
-      if validate_opaque_macro(args, diagnostics, scope) {
-        ()
-      } else {
-        validate_syntax_children(value, diagnostics, scope, "macrocall")
-      }
     @expr.Value::Expr(head="atomic", ..) =>
       push_syntax_diag(
         diagnostics,
@@ -1340,14 +1333,6 @@ fn validate_syntax_forms(
         scope.line,
         "tombstone",
         "expected if",
-      )
-    @expr.Value::Expr(head="call", args=children) if children.is_empty() =>
-      push_syntax_diag(
-        diagnostics,
-        "syntax: malformed `call`",
-        scope.line,
-        "tombstone",
-        "malformed call",
       )
     @expr.Value::Expr(head=".", args=children) if children.length() == 3 &&
       !scope.in_import =>
@@ -1365,7 +1350,7 @@ fn validate_syntax_forms(
         validate_syntax_children(value, diagnostics, scope, "meta")
       }
     @expr.Value::Expr(head="ref", args=children) =>
-      if children.any(fn(x) { x is @expr.Value::Expr(head="parameters") }) {
+      if children.any(fn(x) { x is @expr.Value::Expr(head="parameters", ..) }) {
         push_syntax_diag(
           diagnostics,
           "syntax: unexpected semicolon or `parameters` form",
@@ -1660,26 +1645,6 @@ fn validate_syntax_forms(
         "return_form",
         "",
       )
-    @expr.Value::Expr(head="break", ..) if scope.in_generator => {
-      push_syntax_diag(
-        diagnostics,
-        "syntax: unlabeled `break` outside of a `while` or `for` loop",
-        scope.line,
-        "break_form",
-        "",
-      )
-      let last = diagnostics.length() - 1
-      diagnostics[last] = {
-        ..diagnostics[last],
-        span_line: if scope.span_line > 1 {
-          scope.span_line
-        } else {
-          scope.line
-        },
-      }
-    }
-    @expr.Value::Expr(head="macrocall", args~) if macrocall_name(args[0]) ==
-      "@__FUNCTION__" => ignore(validate_function_macro(scope, diagnostics))
     @expr.Value::Expr(head=h, args=children) if h == "for" || h == "while" => {
       if h == "for" {
         validate_outer_annotations(children, diagnostics, scope)
@@ -1910,7 +1875,7 @@ fn try_goto_line(value : @expr.Value) -> Int32 {
       } else {
         first_goto_line(children)
       }
-    @expr.Value::Expr(args=children) => first_goto_line(children)
+    @expr.Value::Expr(args=children, ..) => first_goto_line(children)
     _ => 0
   }
 }
@@ -1972,7 +1937,7 @@ fn validate_syntax_children(
   parent_head : String,
 ) -> Unit {
   match value {
-    @expr.Value::Expr(args=children) =>
+    @expr.Value::Expr(args=children, ..) =>
       for i in 0..<children.length() {
         validate_syntax_forms(children[i], diagnostics, scope, parent_head, i)
       }
@@ -1988,7 +1953,7 @@ fn validate_parameter_syntax(
   scope : SyntaxScope,
 ) -> Bool {
   let children = match value {
-    @expr.Value::Expr(args=items) => items
+    @expr.Value::Expr(args=items, ..) => items
     _ => return false
   }
   let parameters : Array[@expr.Value] = []
@@ -1996,14 +1961,14 @@ fn validate_parameter_syntax(
   for child in children {
     match child {
       @expr.Value::Line(..) => ()
-      @expr.Value::Expr(head="parameters", args=kws) => parameters.push(child)
+      @expr.Value::Expr(head="parameters", args=_kws) => parameters.push(child)
       _ => positional.push(child)
     }
   }
   if head == "vect" &&
     (
-      children.any(fn(x) { x is @expr.Value::Expr(head="=") }) ||
-      positional.any(fn(x) { x is @expr.Value::Expr(head="=") })
+      children.any(fn(x) { x is @expr.Value::Expr(head="=", ..) }) ||
+      positional.any(fn(x) { x is @expr.Value::Expr(head="=", ..) })
     ) {
     push_syntax_diag(
       diagnostics,
@@ -2030,8 +1995,8 @@ fn validate_parameter_syntax(
   if parameters.length() > 1 {
     if head == "tuple" {
       push_tuple_mix_diag(diagnostics, scope)
-    } else if positional.any(fn(x) { x is @expr.Value::Expr(head="...") }) ||
-      positional.any(fn(x) { x is @expr.Value::Expr(head="=") }) ||
+    } else if positional.any(fn(x) { x is @expr.Value::Expr(head="...", ..) }) ||
+      positional.any(fn(x) { x is @expr.Value::Expr(head="=", ..) }) ||
       parameters.any(fn(p) { parameter_container_has_assignment(p) }) {
       push_tuple_mix_diag(diagnostics, scope)
     } else {
@@ -2050,7 +2015,7 @@ fn validate_parameter_syntax(
     @expr.Value::Expr(head="parameters", args=items) => items
     _ => []
   }
-  if kws.any(fn(x) { x is @expr.Value::Expr(head="parameters") }) {
+  if kws.any(fn(x) { x is @expr.Value::Expr(head="parameters", ..) }) {
     if head == "tuple" && !positional.is_empty() {
       push_tuple_mix_diag(diagnostics, scope)
     } else {
@@ -2064,7 +2029,7 @@ fn validate_parameter_syntax(
     }
     return true
   }
-  if positional.any(fn(x) { x is @expr.Value::Expr(head="...") }) {
+  if positional.any(fn(x) { x is @expr.Value::Expr(head="...", ..) }) {
     if kws.is_empty() {
       push_syntax_diag(
         diagnostics,
@@ -2078,7 +2043,7 @@ fn validate_parameter_syntax(
     }
     return true
   }
-  if positional.any(fn(x) { x is @expr.Value::Expr(head="=") }) &&
+  if positional.any(fn(x) { x is @expr.Value::Expr(head="=", ..) }) &&
     !kws.is_empty() {
     push_tuple_mix_diag(diagnostics, scope)
     return true
@@ -2216,7 +2181,7 @@ fn validate_foreign_call(
 }
 
 ///|
-fn tuple_is_named_expression(children : Array[@expr.Value]) -> Bool {
+fn _tuple_is_named_expression(children : Array[@expr.Value]) -> Bool {
   children.any(fn(child) {
     match child {
       @expr.Value::Expr(head="=", ..) => true
@@ -2529,8 +2494,9 @@ fn validate_parameter_identifier(
     _ => ()
   }
   match stripped {
-    @expr.Value::Expr(head="kw" | "=", args=[name, value]) => {
-      let bad_splat_default = keyword && name is @expr.Value::Expr(head="...")
+    @expr.Value::Expr(head="kw" | "=", args=[name, _value]) => {
+      let bad_splat_default = keyword &&
+        name is @expr.Value::Expr(head="...", ..)
       if bad_splat_default {
         push_syntax_diag(
           diagnostics,
@@ -2838,8 +2804,8 @@ fn validate_raw_parameter_macros(
 ) -> Bool {
   let macros : Array[@expr.Value] = []
   collect_parameter_macrocalls(sig, macros)
-  for macro in macros {
-    let inner = match macro {
+  for kw_macro in macros {
+    let inner = match kw_macro {
       @expr.Value::Expr(head="macrocall", args~) if args.length() >= 3 =>
         args[2]
       _ => continue
@@ -3550,7 +3516,7 @@ fn validate_assignment_desugaring(
 fn validate_nested_assignment_rhs(
   rhs : @expr.Value,
   diagnostics : Array[LoweringDiagnostic],
-  scope : SyntaxScope,
+  _scope : SyntaxScope,
 ) -> Bool {
   match rhs {
     @expr.Value::Expr(head="block", args=children) =>
@@ -3880,7 +3846,7 @@ fn collect_macro_environment(
     }
     @expr.Value::Expr(head="=", args=[lhs, _]) => {
       match lhs {
-        @expr.Value::Sym(name) if !name.starts_with("@") &&
+        @expr.Value::Sym(name) if !name.has_prefix("@") &&
           !module_roots.contains(name) => module_roots.push(name)
         _ => ()
       }
@@ -3915,7 +3881,7 @@ fn collect_imported_name(
 ) -> Unit {
   match value {
     @expr.Value::Sym(name) =>
-      if name.starts_with("@") {
+      if name.has_prefix("@") {
         if !macro_names.contains(name) {
           macro_names.push(name)
         }
@@ -4010,7 +3976,7 @@ fn unknown_macro_diagnostic(
   } else {
     return None
   }
-  if final_name.ends_with("_str") || final_name.ends_with("_cmd") {
+  if final_name.has_suffix("_str") || final_name.has_suffix("_cmd") {
     target_kind = "macro_not_found_string"
   }
   Some((cause, target_kind, display, source_forms, macro_call_line(args)))
@@ -4262,8 +4228,8 @@ fn macro_source_forms(value : @expr.Value) -> Array[String] {
     @expr.Value::Expr(head=".", args=[base, _]) => {
       let base_source = macro_source_base(base)
       forms.push(base_source + "." + source_final)
-      let without_at = if source_final.starts_with("@") {
-        source_final[1:].to_string()
+      let without_at = if source_final.has_prefix("@") {
+        source_final[1:].to_owned()
       } else {
         source_final
       }
@@ -4291,16 +4257,16 @@ fn macro_source_base(value : @expr.Value) -> String {
 
 ///|
 fn macro_string_prefix(display : String) -> String {
-  let name = if display.starts_with("@") {
-    display[1:].to_string()
+  let name = if display.has_prefix("@") {
+    display[1:].to_owned()
   } else {
     display
   }
-  if name.ends_with("_str") {
-    return name[0:name.length() - 4].to_string()
+  if name.has_suffix("_str") {
+    return name[0:name.length() - 4].to_owned()
   }
-  if name.ends_with("_cmd") {
-    return name[0:name.length() - 4].to_string()
+  if name.has_suffix("_cmd") {
+    return name[0:name.length() - 4].to_owned()
   }
   name
 }
@@ -4328,9 +4294,9 @@ fn find_raw_text(chars : Array[Char], text : String, start : Int32) -> Int32 {
 
 ///|
 fn strip_carriage_return(text : StringView) -> String {
-  let owned = text.to_string()
+  let owned = text.to_owned()
   if owned.has_suffix("\r") {
-    owned[0:owned.length() - 1].to_string()
+    owned[0:owned.length() - 1].to_owned()
   } else {
     owned
   }
@@ -4343,7 +4309,7 @@ fn macro_excerpt_end_line(
   name_pos : Int32,
   display_name : String,
 ) -> Int32 {
-  if display_name.ends_with("_str") || display_name.ends_with("_cmd") {
+  if display_name.has_suffix("_str") || display_name.has_suffix("_cmd") {
     // For a multiline string macro, include the complete string and one
     // following source line.  The marker line itself is the first line unless
     // the string began on an earlier line.
@@ -4390,7 +4356,7 @@ fn macro_excerpt_end_line(
   }
   // doc macros apply to the following declaration, which is included in the
   // highlighted source range.
-  if display_name.ends_with("@doc") && mark_line < lines.length() {
+  if display_name.has_suffix("@doc") && mark_line < lines.length() {
     return mark_line + 1
   }
   mark_line
@@ -4561,7 +4527,7 @@ fn validate_opaque_macro(
 }
 
 ///|
-fn invalid_assignment_lhs_syntax(
+fn _invalid_assignment_lhs_syntax(
   lhs : @expr.Value,
   diagnostics : Array[LoweringDiagnostic],
   scope : SyntaxScope,
@@ -4590,7 +4556,7 @@ fn destructured_contains_type(value : @expr.Value) -> Bool {
     @expr.Value::Expr(head="::", args=[inner, _]) =>
       inner is @expr.Value::Sym(_)
     @expr.Value::Expr(head="function" | "->", ..) => false
-    @expr.Value::Expr(args=children) =>
+    @expr.Value::Expr(args=children, ..) =>
       children.any(fn(child) { destructured_contains_type(child) })
     _ => false
   }
@@ -4651,7 +4617,7 @@ fn invalid_where_signature(children : Array[@expr.Value]) -> Bool {
 
 ///|
 fn where_has_generator(children : Array[@expr.Value]) -> Bool {
-  children.any(fn(x) { x is @expr.Value::Expr(head="generator") })
+  children.any(fn(x) { x is @expr.Value::Expr(head="generator", ..) })
 }
 
 ///|
@@ -4695,7 +4661,7 @@ fn abstract_invalid_call_name(sig : @expr.Value) -> Bool {
 }
 
 ///|
-fn abstract_valid_signature(sig : @expr.Value) -> Bool {
+fn _abstract_valid_signature(sig : @expr.Value) -> Bool {
   match sig {
     @expr.Value::Sym(_) => true
     @expr.Value::Expr(head="::", ..) => true
@@ -4706,7 +4672,7 @@ fn abstract_valid_signature(sig : @expr.Value) -> Bool {
         _ => false
       }
     @expr.Value::Expr(head="where", args=[inner, ..]) =>
-      abstract_valid_signature(inner)
+      _abstract_valid_signature(inner)
     _ => false
   }
 }
@@ -4747,7 +4713,7 @@ fn push_syntax_diag(
 }
 
 ///|
-struct DeclarationScope {
+priv struct DeclarationScope {
   function_depth : Int32
   let_depth : Int32
   mut current_line : Int32
@@ -4935,7 +4901,7 @@ fn validate_let_bindings(
   diagnostics : Array[LoweringDiagnostic],
   line : Int32,
   context_line : Int32,
-  scope : DeclarationScope,
+  _scope : DeclarationScope,
 ) -> Unit {
   let bindings = match bindings {
     @expr.Value::Expr(head="block", ..) => bindings
@@ -4951,7 +4917,7 @@ fn validate_let_bindings(
             match binding {
               @expr.Value::Expr(head="=", args=[lhs, _]) =>
                 if function_call_signature(lhs) is Some(_) &&
-                  function_name(lhs).is_none() {
+                  function_name(lhs) is None {
                   push_decl_diag(
                     diagnostics, "syntax: function signature does not define a local function name",
                     line, context_line, "let_function_sig", "",
@@ -5081,7 +5047,7 @@ fn validate_global_declaration(
       validate_global_typed_lhs(
         decl, true, diagnostics, line, context_line, scope,
       )
-    @expr.Value::Sym(name) => collect_global_names(decl, scope.global_names)
+    @expr.Value::Sym(_name) => collect_global_names(decl, scope.global_names)
     _ => ()
   }
 }
@@ -5835,7 +5801,7 @@ pub fn render_lowering_diagnostic(
     }
     if name_pos < 0 {
       for form_view in diagnostic.target_name.split("|") {
-        let form = form_view.to_string()
+        let form = form_view.to_owned()
         if form.is_empty() {
           continue
         }
@@ -5892,8 +5858,8 @@ pub fn render_lowering_diagnostic(
     let first_line = if end_line > mark_line &&
       mark_line > 1 &&
       (
-        diagnostic.macro_name.ends_with("_str") ||
-        diagnostic.macro_name.ends_with("_cmd")
+        diagnostic.macro_name.has_suffix("_str") ||
+        diagnostic.macro_name.has_suffix("_cmd")
       ) {
       mark_line - 1
     } else if mark_line > 2 {
@@ -6093,7 +6059,7 @@ pub fn render_lowering_diagnostic(
         append_diagnostic_end_lines(out, lines, mark_line)
         return out.join("\n")
       }
-      Some((start, end_)) => ()
+      Some((_start, _end_)) => ()
       None => ()
     }
   }
@@ -6476,7 +6442,7 @@ fn diagnostic_range(
       }
     }
     "field_name" => {
-      let semi = find_char(chars, ';', 0)
+      let _semi = find_char(chars, ';', 0)
       let parts = diagnostic.target_name.split("#").to_array()
       let name = parts[0].to_owned()
       let field_index = if parts.length() > 1 {

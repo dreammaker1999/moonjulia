@@ -174,9 +174,9 @@ pub fn build_syntax_tree(
   while ei >= 0 {
     let (j, start) = extra_rev[ei]
     let n = nodes[j]
-    let include = n.kind() != k_tombstone &&
+    let kw_include = n.kind() != k_tombstone &&
       (!is_trivia_flags(n.flags()) || is_error_kind(n.kind()))
-    if include {
+    if kw_include {
       let gh = GreenNode::from_raw_at(nodes, j, start)
       extra.push(
         syntax_from_green(
@@ -349,7 +349,7 @@ pub fn SyntaxNode::to_sexpr(
 ///|
 /// Display a leaf exactly like JuliaSyntax.leaf_string (without numeric
 /// literal conversion, which is added by the literal-parsing layer).
-fn syntax_leaf_display(node : SyntaxNode) -> String {
+fn _syntax_leaf_display(node : SyntaxNode) -> String {
   let text = node.val.unwrap_or("")
   if is_identifier_kind(node.kind()) ||
     is_word_operator_kind(node.kind()) ||

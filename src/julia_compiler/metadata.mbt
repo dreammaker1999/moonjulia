@@ -58,7 +58,7 @@ fn lowering_meta_command(
   } else if value.has_prefix("inbounds:") || value.has_prefix("inline:") {
     let parts = value.split(":").to_array()
     if parts.length() >= 2 {
-      return Some((parts[0].to_string(), parts[1].to_string()))
+      return Some((parts[0].to_owned(), parts[1].to_owned()))
     }
   }
   None

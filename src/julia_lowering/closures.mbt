@@ -518,7 +518,7 @@ fn compile_closure_instance(
   slot_name : String,
   ctx : LoweringContext,
   ir : LinearIR,
-  needs_value : Bool,
+  _needs_value : Bool,
   in_tail_pos : Bool,
   capture_names~ : Array[String],
   define_method~ : Bool = true,
@@ -1101,7 +1101,7 @@ fn value_contains_goto(value : @expr.Value) -> Bool {
     @expr.Value::Expr(head="macrocall", args=macro_args) =>
       macro_is_symbolic_goto(macro_args)
     @expr.Value::Expr(head="quote" | "Quote", ..) => false
-    @expr.Value::Expr(args~) => {
+    @expr.Value::Expr(args~, ..) => {
       let mut found = false
       for child in args {
         if !found && value_contains_goto(child) {
@@ -1423,7 +1423,7 @@ fn predeclare_anonymous_closure_slots(
     @expr.Value::Expr(head="macrocall", args=macro_args) if macro_name_is(
         macro_args, "@opaque",
       ) => ()
-    @expr.Value::Expr(args~) =>
+    @expr.Value::Expr(args~, ..) =>
       for child in args {
         match child {
           @expr.Value::Line(..) => ()
@@ -1603,7 +1603,7 @@ fn prepare_function_closure_captures(
     insert_index += 1
   }
   for entry in remapped_args {
-    let (name, original, remapped, boxed) = entry
+    let (name, _original, remapped, boxed) = entry
     if !boxed {
       continue
     }
@@ -1657,7 +1657,7 @@ fn rewrite_slot_reference(
 
 ///|
 /// 函数体中确实存在对该名字的赋值。参数声明本身不计入。
-fn assigned_before_branch_contains(
+fn _assigned_before_branch_contains(
   ctx : LoweringContext,
   name : String,
 ) -> Bool {
@@ -1730,7 +1730,7 @@ fn collect_closure_assigned_names(
       collect_closure_assigned_names(body, names)
     }
     @expr.Value::Expr(head="quote", ..) | @expr.Value::Quote(_) => ()
-    @expr.Value::Expr(args~) =>
+    @expr.Value::Expr(args~, ..) =>
       for child in args {
         match child {
           @expr.Value::Line(..) => ()
@@ -1759,7 +1759,7 @@ fn collect_static_assignment_names(
     }
     @expr.Value::Expr(head="function" | "->", ..) => ()
     @expr.Value::Expr(head="quote", ..) | @expr.Value::Quote(_) => ()
-    @expr.Value::Expr(args~) =>
+    @expr.Value::Expr(args~, ..) =>
       for child in args {
         collect_static_assignment_names(child, names)
       }
@@ -1798,7 +1798,7 @@ fn collect_nested_closure_capture_names(
       }
     }
     @expr.Value::Expr(head="quote", ..) | @expr.Value::Quote(_) => ()
-    @expr.Value::Expr(args~) =>
+    @expr.Value::Expr(args~, ..) =>
       for child in args {
         match child {
           @expr.Value::Line(..) => ()
@@ -1847,7 +1847,7 @@ fn collect_nested_assignment_to_name(
       assigned.contains(name)
     }
     @expr.Value::Expr(head="quote" | "Quote", ..) => false
-    @expr.Value::Expr(args~) => {
+    @expr.Value::Expr(args~, ..) => {
       let mut found = false
       for child in args {
         match child {
@@ -1870,7 +1870,7 @@ fn collect_nested_closure_assigned_names(
   names : Array[String],
 ) -> Unit {
   match value {
-    @expr.Value::Expr(head="function" | "->", args=[sig, body]) => {
+    @expr.Value::Expr(head="function" | "->", args=[_sig, body]) => {
       let assigned : Array[String] = []
       collect_closure_assigned_names(body, assigned)
       for name in assigned {
@@ -1879,7 +1879,7 @@ fn collect_nested_closure_assigned_names(
         }
       }
     }
-    @expr.Value::Expr(head="=", args=[sig, body]) if is_function_definition(
+    @expr.Value::Expr(head="=", args=[_sig, body]) if is_function_definition(
         value,
       ) => {
       let assigned : Array[String] = []
@@ -1891,7 +1891,7 @@ fn collect_nested_closure_assigned_names(
       }
     }
     @expr.Value::Expr(head="quote", ..) | @expr.Value::Quote(_) => ()
-    @expr.Value::Expr(args~) =>
+    @expr.Value::Expr(args~, ..) =>
       for child in args {
         match child {
           @expr.Value::Line(..) => ()
@@ -2009,7 +2009,7 @@ fn collect_local_binding_names(
       }
       collect_local_binding_names(rhs, names, ctx)
     }
-    @expr.Value::Expr(head~, args~) =>
+    @expr.Value::Expr(head=_, args~) =>
       for child in args {
         match child {
           @expr.Value::Line(..) => ()
@@ -2031,7 +2031,7 @@ fn collect_value_names(value : @expr.Value, names : Array[String]) -> Unit {
     @expr.Value::Expr(head="macrocall", args=[_, target]) =>
       collect_value_names(target, names)
     @expr.Value::Expr(head="quote", ..) | @expr.Value::Quote(_) => ()
-    @expr.Value::Expr(args~) =>
+    @expr.Value::Expr(args~, ..) =>
       for child in args {
         match child {
           @expr.Value::Line(..) => ()

@@ -163,7 +163,7 @@ fn compile_quote_node(
       let quoted = compile_quote_node(inner, depth - 1, false, ctx, ir)
       emit_quote_expr("$", [quoted], ctx, ir)
     }
-    @expr.Value::Expr(head~, args=children) if depth == 1 &&
+    @expr.Value::Expr(head=_, args=_children) if depth == 1 &&
       !quote_contains_interpolation(value) => {
       let inert = SyntaxTree::node("inert", [quote_inert_template(value)])
       emit_tmp(ctx, ir, SyntaxTree::node("copyast", [inert]))
@@ -248,7 +248,7 @@ fn value_is_macro_name_path(value : @expr.Value) -> Bool {
   match value {
     @expr.Value::Expr(head=".", args=[_, @expr.Value::Quote(name)]) =>
       match name {
-        @expr.Value::Sym(text) => text.starts_with("@")
+        @expr.Value::Sym(text) => text.has_prefix("@")
         _ => false
       }
     _ => false

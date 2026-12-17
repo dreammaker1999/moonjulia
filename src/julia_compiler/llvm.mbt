@@ -29,7 +29,7 @@ pub fn ircode_to_llvm(
     params.push("i64 %arg\{i}")
   }
   let g = LLVMGenerator::{
-    out: StringBuilder::new(),
+    out: StringBuilder(),
     ir,
     terminated: false,
     error: None,
@@ -115,7 +115,7 @@ fn LLVMGenerator::emit_statement(
   self : LLVMGenerator,
   inst : Int32,
   statement : IRStatement,
-  block : Int32,
+  _block : Int32,
   logical_block~ : Int32,
 ) -> Unit {
   match statement {
@@ -369,7 +369,7 @@ fn LLVMGenerator::fail(self : LLVMGenerator, message : String) -> Unit {
 
 ///|
 fn llvm_symbol(name : String) -> String {
-  let out = StringBuilder::new()
+  let out = StringBuilder()
   for c in name {
     let code = c.to_int()
     let ascii_alnum = (code >= '0'.to_int() && code <= '9'.to_int()) ||

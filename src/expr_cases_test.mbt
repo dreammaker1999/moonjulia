@@ -5,7 +5,7 @@ fn json_value_equal(a : @json.Json, b : @json.Json) -> Bool {
     (@json.Json::Null, @json.Json::Null) => true
     (@json.Json::True, @json.Json::True) => true
     (@json.Json::False, @json.Json::False) => true
-    (@json.Json::Number(x), @json.Json::Number(y)) => x == y
+    (@json.Json::Number(x, ..), @json.Json::Number(y, ..)) => x == y
     (@json.Json::String(x), @json.Json::String(y)) => x == y
     (@json.Json::Array(xs), @json.Json::Array(ys)) => {
       if xs.length() != ys.length() {
@@ -74,7 +74,7 @@ test "recorded JuliaSyntax expr corpus" {
     let version = match obj.get("version") {
       Some(@json.Json::Array(a)) if a.length() == 2 =>
         match (a[0], a[1]) {
-          (@json.Json::Number(ma), @json.Json::Number(mi)) =>
+          (@json.Json::Number(ma, ..), @json.Json::Number(mi, ..)) =>
             (ma.to_int(), mi.to_int())
           _ => (1, 6)
         }
@@ -87,7 +87,7 @@ test "recorded JuliaSyntax expr corpus" {
         continue
       }
     }
-    let stream = ParseStream::new(input, version~)
+    let stream = @julia_syntax.ParseStream::new(input, version~)
     let parse_rule = if rule == "parseatom" {
       "atom"
     } else if rule == "parsestmt" {
@@ -95,9 +95,12 @@ test "recorded JuliaSyntax expr corpus" {
     } else {
       "all"
     }
-    ignore(parse_bang(stream, rule=parse_rule))
-    let tree = build_expr_syntax_tree(stream)
-    let actual_json = syntax_node_to_expr(tree, stream.text_bytes()).to_json()
+    ignore(@julia_syntax.parse_bang(stream, rule=parse_rule))
+    let tree = @julia_syntax.build_expr_syntax_tree(stream)
+    let actual_json = @julia_syntax.syntax_node_to_expr(
+      tree,
+      stream.text_bytes(),
+    ).to_json()
     let actual = @json.parse(actual_json) catch {
       _ => {
         failures += 1

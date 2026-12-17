@@ -367,7 +367,7 @@ fn convert_value_leaf(tree : @julia_lowering.SyntaxTree) -> IRValue {
       let text = tree.value_option()
       if is_module_value_text(text) {
         IRValue::Module(normalize_module_name(text))
-      } else if text.has_prefix(":") && tree.literal_value().is_none() {
+      } else if text.has_prefix(":") && tree.literal_value() is None {
         IRValue::Quote(IRValue::Symbol(trim_leading_colon(text)))
       } else {
         convert_literal(tree)
@@ -389,7 +389,7 @@ fn is_module_value_text(text : String) -> Bool {
 ///|
 fn normalize_module_name(text : String) -> String {
   if text.has_prefix("Main.") {
-    text[5:].to_string()
+    text[5:].to_owned()
   } else {
     text
   }
@@ -526,9 +526,9 @@ fn convert_foreignsymbol(
 ///|
 fn convert_inert(
   tree : @julia_lowering.SyntaxTree,
-  module_name : String,
-  slot_mapping : Array[Int32],
-  binding_slot_mapping : Map[Int32, Int32],
+  _module_name : String,
+  _slot_mapping : Array[Int32],
+  _binding_slot_mapping : Map[Int32, Int32],
 ) -> IRValue {
   if tree.children().is_empty() {
     match tree.literal_value() {
@@ -611,7 +611,7 @@ fn parse_id(text : String) -> Int32 {
 
 ///|
 fn slot_id(text : String) -> Int32 {
-  let first = text.split("/").to_array().get(0).unwrap_or("0").to_string()
+  let first = text.split("/").to_array().get(0).unwrap_or("0").to_owned()
   parse_id(first)
 }
 
@@ -633,9 +633,9 @@ fn split_globalref(text : String, module_name : String) -> (String, String) {
         // `.f` 是相对当前模块的 GlobalRef 名称，不是空模块名。
         (module_name, text)
       } else {
-        let qualifier = text[:index].to_string()
+        let qualifier = text[:index].to_owned()
         let mod = if qualifier == "top" { "Base" } else { qualifier }
-        (mod, text[index + 1:].to_string())
+        (mod, text[index + 1:].to_owned())
       }
     None => (module_name, text)
   }

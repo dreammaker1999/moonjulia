@@ -180,7 +180,7 @@ fn function_return_type(sig : @expr.Value) -> @expr.Value? {
 }
 
 ///|
-fn method_fname_for_kwcall(ctx : LoweringContext, name : String) -> SyntaxTree {
+fn _method_fname_for_kwcall(ctx : LoweringContext, name : String) -> SyntaxTree {
   global_node(ctx, name)
 }
 
@@ -777,7 +777,7 @@ fn defaults_independent_of_prior_optionals(
 fn expression_mentions_name(value : @expr.Value, name : String) -> Bool {
   match value {
     @expr.Value::Sym(current) => current == name
-    @expr.Value::Expr(args=children) => {
+    @expr.Value::Expr(args=children, ..) => {
       for child in children {
         if expression_mentions_name(child, name) {
           return true
@@ -1040,7 +1040,7 @@ fn is_argmap_init_statement(
   lhs_id > 0 &&
   rhs_id > 0 &&
   ctx.slot_is_remapped_argument.get(lhs_id).unwrap_or(false) &&
-  ctx.slot_type(lhs_id).is_none() &&
+  ctx.slot_type(lhs_id) is None &&
   ctx.slot_argument.get(rhs_id).unwrap_or(false) &&
   !ctx.slot_is_remapped_argument.get(rhs_id).unwrap_or(false)
 }
@@ -1353,7 +1353,7 @@ fn compile_single_method(
   let has_named_callable_self = is_callable &&
     params.length() > 0 &&
     parameter_name(params[0]) != "#unused#"
-  let has_implicit_callable_self = is_callable && !has_named_callable_self
+  let _has_implicit_callable_self = is_callable && !has_named_callable_self
   let param_types : Array[@expr.Value] = []
   let nospecialize_slots : Array[SyntaxTree] = []
   let destructured_params : Array[(Int32, Array[@expr.Value], SyntaxTree)] = []
@@ -1717,7 +1717,7 @@ fn compile_single_method(
     let mut insert_at = 0
     if child_ctx.in_function_method &&
       meta.head == "meta" &&
-      meta.value.is_none() &&
+      meta.value is None &&
       meta.children().get(0) is Some(symbol) &&
       symbol.value.unwrap_or("") == "nkw" {
       // compile_lambda 先 pushfirst! argmap 初始化，再由 desugaring

@@ -97,7 +97,7 @@ pub fn print_styled(
     if i > 0 {
       out += "\n"
     }
-    let mut line = colcode + linepart.to_string() + colreset
+    let mut line = colcode + linepart.to_owned() + colreset
     match href {
       Some(url) =>
         line = "\u{001b}]8;;" +

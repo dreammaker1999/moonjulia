@@ -105,7 +105,7 @@ fn compile_ccall(
       _ => fixed_types.push(arg_type)
     }
   }
-  if vararg_type.is_none() && call_args.length() > fixed_types.length() {
+  if vararg_type is None && call_args.length() > fixed_types.length() {
     return compile_call(args, ctx, ir, needs_value, in_tail_pos)
   }
   if call_args.length() < fixed_types.length() {
@@ -115,7 +115,7 @@ fn compile_ccall(
   for arg_type in fixed_types {
     expanded_types.push(arg_type)
   }
-  for i in fixed_types.length()..<call_args.length() {
+  for _i in fixed_types.length()..<call_args.length() {
     match vararg_type {
       Some(ty) => expanded_types.push(ty)
       None => ()
@@ -215,7 +215,7 @@ fn compile_ccall(
     SyntaxTree::node("static_eval", [core_call("svec", expanded_type_nodes)]),
     SyntaxTree::leaf(
       "value",
-      value=if vararg_type.is_some() {
+      value=if vararg_type is Some(_) {
         fixed_types.length().to_string()
       } else {
         arity.to_string()

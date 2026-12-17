@@ -1,7 +1,7 @@
 ///|
 /// 对应 Core.Compiler.DefUseEffect：def/use 是指令位置，NewvarNode
 /// 只产生 newvar 定义。参数 slot 的初始定义位置为 0。
-#derive(Show)
+#derive(Debug)
 pub(all) struct SlotDefUse {
   slot : Int32
   defs : Array[Int32]
@@ -32,7 +32,7 @@ pub fn SlotDefUse::slot(self : SlotDefUse) -> Int32 {
 ///|
 pub fn scan_slot_def_use(ci : CodeInfo) -> Array[SlotDefUse] {
   let nslots = ci.slotnames.length()
-  let result = Array::new(capacity=nslots)
+  let result = Array(capacity=nslots)
   for slot in 0..<nslots {
     result.push({ slot: slot + 1, defs: [], uses: [], newvar_defs: [], })
   }
@@ -159,17 +159,17 @@ pub fn SlotLiveness::live_out(self : SlotLiveness) -> Array[Set[Int32]] {
 ///|
 pub fn compute_slot_liveness(ci : CodeInfo, cfg : CFG) -> SlotLiveness {
   let nblocks = cfg.blocks.length()
-  let live_in = Array::new(capacity=nblocks)
-  let live_out = Array::new(capacity=nblocks)
+  let live_in = Array(capacity=nblocks)
+  let live_out = Array(capacity=nblocks)
   for _ in 0..<nblocks {
-    live_in.push(Set::new())
-    live_out.push(Set::new())
+    live_in.push(Set([]))
+    live_out.push(Set([]))
   }
-  let uses = Array::new(capacity=nblocks)
-  let defs = Array::new(capacity=nblocks)
+  let uses = Array(capacity=nblocks)
+  let defs = Array(capacity=nblocks)
   for _ in 0..<nblocks {
-    uses.push(Set::new())
-    defs.push(Set::new())
+    uses.push(Set([]))
+    defs.push(Set([]))
   }
   let du = scan_slot_def_use(ci)
   let uses_at : Array[Array[Int32]] = []
@@ -193,19 +193,19 @@ pub fn compute_slot_liveness(ci : CodeInfo, cfg : CFG) -> SlotLiveness {
   for b, block in cfg.blocks {
     // 只有在本块内“先定义、后使用”的 use 才被定义杀死；
     // 不能因为块后面有定义就忽略前面的向上暴露使用。
-    let defined_before : Set[Int32] = Set::new()
+    let defined_before : Set[Int32] = Set([])
     for inst in block.range.first..<=block.range.last {
       if inst < 1 || inst > ci.code.length() {
         continue
       }
       for slot in uses_at[inst] {
         if !defined_before.contains(slot) {
-          uses[b].add(slot)
+          uses[b].insert(slot)
         }
       }
       for slot in defs_at[inst] {
-        defined_before.add(slot)
-        defs[b].add(slot)
+        defined_before.insert(slot)
+        defs[b].insert(slot)
       }
     }
   }
@@ -214,18 +214,18 @@ pub fn compute_slot_liveness(ci : CodeInfo, cfg : CFG) -> SlotLiveness {
     changed = false
     for reverse_b in 0..<nblocks {
       let b = nblocks - 1 - reverse_b
-      let out = Set::new()
+      let out = Set([])
       for succ in cfg.blocks[b].succs {
         if succ >= 1 && succ <= nblocks {
           for slot in live_in[succ - 1] {
-            out.add(slot)
+            out.insert(slot)
           }
         }
       }
       let incoming = uses[b].copy()
       for slot in out {
         if !defs[b].contains(slot) {
-          incoming.add(slot)
+          incoming.insert(slot)
         }
       }
       if !sets_equal(out, live_out[b]) || !sets_equal(incoming, live_in[b]) {

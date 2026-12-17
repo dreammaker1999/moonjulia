@@ -16,7 +16,7 @@ fn keyword_parameters(sig : @expr.Value) -> Array[@expr.Value] {
       }
   }
   match call_sig {
-    Some(@expr.Value::Expr(args=rest)) => {
+    Some(@expr.Value::Expr(args=rest, ..)) => {
       for arg in rest {
         match arg {
           @expr.Value::Expr(head="parameters", args=kws) => return kws
@@ -52,7 +52,7 @@ fn keyword_is_vararg(param : @expr.Value) -> Bool {
 }
 
 ///|
-fn keyword_is_required(param : @expr.Value) -> Bool {
+fn _keyword_is_required(param : @expr.Value) -> Bool {
   parameter_default(param) is None && !keyword_is_vararg(param)
 }
 
@@ -152,7 +152,7 @@ fn body_has_bare_nospecialize(body : @expr.Value) -> Bool {
       head="macrocall",
       args=[@expr.Value::Sym("@nospecialize"), ..],
     ) => true
-    @expr.Value::Expr(args=children) => {
+    @expr.Value::Expr(args=children, ..) => {
       for child in children {
         if body_has_bare_nospecialize(child) {
           return true
@@ -202,6 +202,8 @@ fn compile_keyword_closure_family(
   outer_ctx~ : LoweringContext? = None,
   captured_boxes~ : Bool = false,
 ) -> SyntaxTree? {
+  let _ = outer_ctx
+  let _ = captured_boxes
   let name = function_name(sig).unwrap_or("#function")
   let (first_id, second_id) = next_keyword_closure_ids()
   let body_name = "#" + name + "#kw_body#" + first_id.to_string()
@@ -428,7 +430,7 @@ fn compile_keyword_function(
     ir,
     only_retained=true,
   )
-  let pos_params = positional_parameters(pos_sig)
+  let _pos_params = positional_parameters(pos_sig)
   let ordered_defaults = keyword_defaults_depend_on_names(kws)
   // 无关键字方法族：从短签名到完整位置签名。
   compile_nokw_methods(
@@ -483,7 +485,7 @@ fn keyword_defaults_have_assignments(kws : Array[@expr.Value]) -> Bool {
 fn expression_contains_assignment(value : @expr.Value) -> Bool {
   match value {
     @expr.Value::Expr(head="=", ..) => true
-    @expr.Value::Expr(args=children) => {
+    @expr.Value::Expr(args=children, ..) => {
       for child in children {
         if expression_contains_assignment(child) {
           return true
@@ -750,7 +752,7 @@ fn compile_nokw_methods(
 ///|
 fn compile_kwcall_methods(
   pos_sig : @expr.Value,
-  body : @expr.Value,
+  _body : @expr.Value,
   source : @expr.Value,
   kws : Array[@expr.Value],
   body_name : String,
@@ -1301,7 +1303,7 @@ fn expression_mentions_keyword_only_sp(
     @expr.Value::Sym(name) if ctx.static_parameters.contains(name) =>
       !signature_uses_static_parameter(sig, name) &&
       !retained_typevar_bound_depends_on(name, sig)
-    @expr.Value::Expr(args=children) => {
+    @expr.Value::Expr(args=children, ..) => {
       for child in children {
         if expression_mentions_keyword_only_sp(child, sig, ctx) {
           return true
@@ -1314,15 +1316,15 @@ fn expression_mentions_keyword_only_sp(
 }
 
 ///|
-fn expression_mentions_static_parameter(
+fn _expression_mentions_static_parameter(
   value : @expr.Value,
   ctx : LoweringContext,
 ) -> Bool {
   match value {
     @expr.Value::Sym(name) => ctx.static_parameters.contains(name)
-    @expr.Value::Expr(args=children) => {
+    @expr.Value::Expr(args=children, ..) => {
       for child in children {
-        if expression_mentions_static_parameter(child, ctx) {
+        if _expression_mentions_static_parameter(child, ctx) {
           return true
         }
       }

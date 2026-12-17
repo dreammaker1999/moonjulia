@@ -25,7 +25,7 @@ pub fn normalize_identifier(text : String) -> String {
   let composed = unicode_compose(decomposed)
   let mut out = ""
   for cp in composed {
-    out += Char::from_int(cp).to_string()
+    out += Int32::unsafe_to_char(cp).to_string()
   }
   out
 }

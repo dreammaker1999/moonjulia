@@ -1,8 +1,13 @@
 ///|
 fn lower_source_for_test(source : String) -> String {
-  match parse_source_value(source) {
+  match @julia_lowering.parse_source_value(source) {
     Some(value) =>
-      print_ir(lower_expr_with_source(last_statement(value), source))
+      @julia_lowering.print_ir(
+        @julia_lowering.lower_expr_with_source(
+          @julia_lowering.last_statement(value),
+          source,
+        ),
+      )
     None => "PARSE_ERROR"
   }
 }

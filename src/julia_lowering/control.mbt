@@ -147,7 +147,7 @@ fn compile_comparison(
     let run_length = run_end - i
     let scalar_short_circuit = !dotted && run_length > 1
     let scalar_has_following_dot = !dotted && run_end < ops.length()
-    let scalar_feeds_broadcast = scalar_has_following_dot || combined.is_some()
+    let scalar_feeds_broadcast = scalar_has_following_dot || combined is Some(_)
     let tail_scalar_chain = scalar_short_circuit &&
       !scalar_feeds_broadcast &&
       in_tail_pos
@@ -215,7 +215,7 @@ fn compile_comparison(
           }
           None => {
             let result = emit_tmp(ctx, ir, call)
-            if dotted || scalar_has_following_dot || combined.is_some() {
+            if dotted || scalar_has_following_dot || combined is Some(_) {
               combined = Some(
                 combine_comparison_broadcast(combined, result, ctx, ir),
               )
@@ -323,7 +323,7 @@ fn compile_short_circuit(
     _ => "&&"
   }
   let args = match value {
-    @expr.Value::Expr(args=values) => values
+    @expr.Value::Expr(args=values, ..) => values
     _ => []
   }
   if args.length() < 2 {

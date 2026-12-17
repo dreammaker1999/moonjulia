@@ -6,7 +6,7 @@ pub fn format_code_info(
   cfg~ : Bool = true,
   defuse~ : Bool = true,
 ) -> String {
-  let out = StringBuilder::new()
+  let out = StringBuilder()
   format_ci(out, ci)
   if cfg {
     out.write_string("CFG\n")
@@ -33,7 +33,7 @@ pub fn format_inference_result(
   ci : CodeInfo,
   result : InferenceResult,
 ) -> String {
-  let out = StringBuilder::new()
+  let out = StringBuilder()
   out.write_string("INFER ret=")
   out.write_string(ir_type_name(result.return_type()))
   out.write_char('\n')
@@ -244,7 +244,7 @@ fn format_value(out : StringBuilder, value : IRValue) -> Unit {
 ///|
 fn normalize_module(name : String) -> String {
   if name.has_prefix("Main.") {
-    name[5:].to_string()
+    name[5:].to_owned()
   } else {
     name
   }
@@ -383,7 +383,7 @@ fn char_bits_codepoint(bits : UInt32) -> UInt32 {
 
 ///|
 fn julia_quote(text : String) -> String {
-  let out = StringBuilder::new()
+  let out = StringBuilder()
   out.write_char('"')
   for c in text {
     match c {

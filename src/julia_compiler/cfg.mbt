@@ -1,6 +1,6 @@
 ///|
 /// 对应 Core.Compiler.StmtRange；first/last 均为 1-based 且 inclusive。
-#derive(Show, Eq)
+#derive(Debug, Eq)
 pub(all) struct StmtRange {
   first : Int32
   last : Int32
@@ -8,7 +8,7 @@ pub(all) struct StmtRange {
 
 ///|
 /// 块编号为 1-based；preds/succs 中的 0 是官方使用的虚拟入口块。
-#derive(Show)
+#derive(Debug)
 pub(all) struct BasicBlock {
   range : StmtRange
   preds : Array[Int32]
@@ -16,7 +16,7 @@ pub(all) struct BasicBlock {
 }
 
 ///|
-#derive(Show)
+#derive(Debug)
 pub(all) struct CFG {
   blocks : Array[BasicBlock]
   /// 对应 Core.Compiler.CFG.index：从第二个块开始，每块第一条指令的
@@ -153,26 +153,26 @@ fn basic_blocks_starts(ci : CodeInfo) -> Array[Int32] {
     match statement {
       IRStatement::Goto(label~) => {
         if idx < n {
-          starts.add(idx + 1)
+          starts.insert(idx + 1)
         }
-        starts.add(label)
+        starts.insert(label)
       }
       IRStatement::GotoIfNot(dest~, ..) => {
-        starts.add(idx + 1)
-        starts.add(dest)
+        starts.insert(idx + 1)
+        starts.insert(dest)
       }
-      IRStatement::Return(_) => if idx < n { starts.add(idx + 1) }
+      IRStatement::Return(_) => if idx < n { starts.insert(idx + 1) }
       IRStatement::Enter(catch_dest~, ..) => {
         // enter 自己结束并开启一个基本块。
-        starts.add(idx)
-        starts.add(idx + 1)
+        starts.insert(idx)
+        starts.insert(idx + 1)
         if catch_dest != 0 {
-          starts.add(catch_dest)
+          starts.insert(catch_dest)
         }
       }
       IRStatement::Other(value) =>
         if value_expr_head(value) == "leave" {
-          starts.add(idx + 1)
+          starts.insert(idx + 1)
         }
       _ => ()
     }
@@ -181,7 +181,7 @@ fn basic_blocks_starts(ci : CodeInfo) -> Array[Int32] {
     match ci.code[i - 1] {
       IRStatement::Nothing => ()
       _ => {
-        starts.add(i + 1)
+        starts.insert(i + 1)
         break
       }
     }

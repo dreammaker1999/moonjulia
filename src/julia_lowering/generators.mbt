@@ -84,7 +84,7 @@ fn compile_generator_expr(
   }
   // 与 `Generator(func, iter)` 的参数求值顺序一致：先构造映射闭包，
   // 再构造 filter 闭包，最后求值迭代域。
-  let body = generator_outervar_let(body, inherited_outer_names)
+  let _body = generator_outervar_let(body, inherited_outer_names)
   let filtered = match filter_test {
     Some(predicate) => {
       let filter_func = func_for_generator(
@@ -591,7 +591,7 @@ fn func_for_generator(
     init_args.push(value_arg)
   }
   let instance = emit_tmp(ctx, ir, SyntaxTree::node("new", init_args))
-  let param = if simple_name.is_some() {
+  let param = if simple_name is Some(_) {
     @expr.Value::Sym(param_name)
   } else {
     iter_lhs
@@ -832,7 +832,7 @@ fn generator_body_is_quote(body : @expr.Value) -> Bool {
 ///|
 fn quoted_generator_func(
   body : @expr.Value,
-  iter_lhs : @expr.Value,
+  _iter_lhs : @expr.Value,
   ctx : LoweringContext,
   ir : LinearIR,
 ) -> SyntaxTree {
@@ -948,7 +948,7 @@ fn expressions_same_identifier(body : @expr.Value, lhs : @expr.Value) -> Bool {
 }
 
 ///|
-fn collect_lhs_local_names(
+fn _collect_lhs_local_names(
   value : @expr.Value,
   out : Array[@expr.Value],
 ) -> Unit {
@@ -956,10 +956,10 @@ fn collect_lhs_local_names(
     @expr.Value::Sym(name) if name != "_" && name != "" =>
       out.push(@expr.Value::Sym(name))
     @expr.Value::Expr(head="::" | "...", args=[inner, ..]) =>
-      collect_lhs_local_names(inner, out)
-    @expr.Value::Expr(args=children) =>
+      _collect_lhs_local_names(inner, out)
+    @expr.Value::Expr(args=children, ..) =>
       for child in children {
-        collect_lhs_local_names(child, out)
+        _collect_lhs_local_names(child, out)
       }
     _ => ()
   }

@@ -32,7 +32,7 @@ fn compile_updating_assignment(
   let op_name = updating_operator(head)
   let dotted = head.has_prefix(".")
   let top_level_global_update = !dotted &&
-    typed_global.is_none() &&
+    typed_global is None &&
     ir.is_toplevel_thunk &&
     (match lhs {
       @expr.Value::Sym(name) =>
@@ -313,7 +313,7 @@ fn compile_broadcast_assignment(
       compile_broadcast_term(rhs, ctx, ir)
     @expr.Value::Expr(head=".", args=[_, @expr.Value::Expr(head="tuple", ..)]) =>
       compile_broadcast_term(rhs, ctx, ir)
-    @expr.Value::Expr(head=h, args~) if h == ".&&" || h == ".||" =>
+    @expr.Value::Expr(head=h, args=_) if h == ".&&" || h == ".||" =>
       compile_broadcast_term(rhs, ctx, ir)
     _ => {
       let rhs_value = compile_value(rhs, ctx, ir, true, false).unwrap_or(

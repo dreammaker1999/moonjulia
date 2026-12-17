@@ -338,7 +338,7 @@ fn print_leaf(tree : SyntaxTree, module_name : String) -> String {
     "ssavalue" => "%" + subscript(value)
     "slot" =>
       match value.split("/").to_array() {
-        [id, name] => "slot" + subscript(id.to_string()) + "/" + name.to_owned()
+        [id, name] => "slot" + subscript(id.to_owned()) + "/" + name.to_owned()
         _ => value
       }
     _ => value

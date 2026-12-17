@@ -10,17 +10,17 @@ fn token_case_field(obj : Map[String, Json], key : String) -> Json? {
 ///|
 fn json_int(value : Json?) -> Int32 {
   match value {
-    Some(Json::Number(n)) => n.to_int()
+    Some(Json::Number(n, ..)) => n.to_int()
     _ => -1
   }
 }
 
 ///|
-fn token_kind_by_name(name : String) -> Kind? {
+fn token_kind_by_name(name : String) -> @julia_syntax.Kind? {
   // Generated kinds are dense; scan by name to keep the test independent of
   // numeric id changes.
   for value in 0..<=220 {
-    let k = Kind::from_int(value)
+    let k = @julia_syntax.Kind::from_int(value)
     if k.name() == name {
       return Some(k)
     }
@@ -31,7 +31,7 @@ fn token_kind_by_name(name : String) -> Kind? {
 ///|
 test "prime lexing after generic operators" {
   for input in ["a => '-'", "replace(str, '−'=>'-')", "f('−'=>'-')"] {
-    let toks = tokenize(input)
+    let toks = @julia_syntax.tokenize(input)
     let kinds = toks.map(fn(t) { t.kind.name() }).join(",")
     assert_true(kinds.contains("Char"), msg=kinds)
   }
@@ -74,7 +74,7 @@ test "recorded JuliaSyntax tokenizer corpus" {
         continue
       }
     }
-    let actual = tokenize(input)
+    let actual = @julia_syntax.tokenize(input)
     if actual.length() != expected_json.length() {
       failures += 1
       if failures <= 5 {
@@ -100,14 +100,14 @@ test "recorded JuliaSyntax tokenizer corpus" {
       let k = actual[ti].kind
       let mismatch = json_int(expected.get("start")) != actual[ti].start ||
         json_int(expected.get("end")) != actual[ti].end ||
-        expected_kind.is_none() ||
+        expected_kind is None ||
         expected_kind.unwrap() != k ||
         json_int(expected.get("prec")) != actual[ti].precedence
       if mismatch {
         failures += 1
         if failures <= 5 {
           eprintln(
-            "token case \{case_index} #\{ti}: expected [\{expected.get("start")}, \{expected.get("end")}, \{kind_name}, \{expected.get("prec")}] actual [\{actual[ti].start}, \{actual[ti].end}, \{k.name()}, \{actual[ti].precedence}] input=\{input}",
+            "token case \{case_index} #\{ti}: expected [\{Repr(expected.get("start"))}, \{Repr(expected.get("end"))}, \{kind_name}, \{Repr(expected.get("prec"))}] actual [\{actual[ti].start}, \{actual[ti].end}, \{k.name()}, \{actual[ti].precedence}] input=\{input}",
           )
         }
         break

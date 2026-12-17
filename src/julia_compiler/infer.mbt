@@ -595,7 +595,7 @@ fn update_defined_after_statement(
 fn propagate_exception_input(
   ci : CodeInfo,
   cfg : CFG,
-  throw_block : Int32,
+  _throw_block : Int32,
   throw_inst : Int32,
   slots : Array[IRType],
   defined : Array[Bool],
@@ -956,7 +956,7 @@ fn infer_expr(
 fn callee_name(callee : IRValue, ssa_types : Array[IRType]) -> String? {
   fn normalize(name : String) -> String {
     if name.length() > 1 && name.has_prefix(":") {
-      name[1:].to_string()
+      name[1:].to_owned()
     } else {
       name
     }
@@ -971,7 +971,7 @@ fn callee_name(callee : IRValue, ssa_types : Array[IRType]) -> String? {
             if parts.is_empty() {
               None
             } else {
-              Some(normalize(parts[parts.length() - 1].to_string()))
+              Some(normalize(parts[parts.length() - 1].to_owned()))
             }
           }
           _ => None
@@ -1486,7 +1486,7 @@ fn type_ref_with_types(value : IRValue, ssa_types : Array[IRType]) -> IRType? {
           if parts.is_empty() {
             None
           } else {
-            type_name_ref(parts[parts.length() - 1].to_string())
+            type_name_ref(parts[parts.length() - 1].to_owned())
           }
         }
         _ => None

@@ -131,7 +131,7 @@ pub fn parse_juxtapose(ps : ParseState) -> Unit {
 pub fn parse_unary(ps : ParseState) -> Unit {
   let mark = ps.position()
   ps.bump_trivia() |> ignore
-  let (op_dotted, op_isassign, op_t) = peek_dotted_op_token(ps)
+  let (op_dotted, _op_isassign, op_t) = peek_dotted_op_token(ps)
   let op_k = op_t.kind
   if !is_operator_kind(op_k) ||
     is_word_operator_kind(op_k) ||
@@ -454,7 +454,7 @@ fn direct_children(
 fn position_source_end(
   ps : ParseState,
   nodes : Array[RawGreenNode],
-  i : Int32,
+  _i : Int32,
   pos : ParseStreamPosition,
 ) -> Int32 {
   if pos.node_index == nodes.length() && pos.byte_index == ps.stream.next_byte() {

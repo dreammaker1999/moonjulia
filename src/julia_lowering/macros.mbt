@@ -409,7 +409,7 @@ fn is_escaped_char(chars : Array[Char], index : Int32) -> Bool {
 
 ///|
 fn chars_to_string(chars : Array[Char]) -> String {
-  let builder = StringBuilder::new()
+  let builder = StringBuilder()
   for c in chars {
     builder.write_char(c)
   }
@@ -560,7 +560,8 @@ fn julia_assert_source(value : @expr.Value) -> String {
   match value {
     @expr.Value::Sym(name) => name
     @expr.Value::Str(text) => "\"" + text + "\""
-    @expr.Value::Char(cp) => "'" + Char::from_int(cp.to_int()).to_string() + "'"
+    @expr.Value::Char(cp) =>
+      "'" + Int32::unsafe_to_char(cp.reinterpret_as_int()).to_string() + "'"
     @expr.Value::Bool(v) => if v { "true" } else { "false" }
     @expr.Value::Quote(inner) => ":" + julia_assert_source(inner)
     @expr.Value::Expr(head=".", args=[base, @expr.Value::Quote(name)]) =>

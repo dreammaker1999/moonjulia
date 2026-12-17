@@ -352,9 +352,9 @@ fn marker_indent(prefix : String) -> String {
   if !indent.is_empty() {
     let chars = indent.to_array()
     if chars[0] == '\t' {
-      indent = "#" + indent.substring(start=1, end=indent.length())
+      indent = "#" + indent[1:indent.length()].to_owned()
     } else {
-      indent = "#" + indent.substring(start=1, end=indent.length())
+      indent = "#" + indent[1:indent.length()].to_owned()
     }
   }
   indent

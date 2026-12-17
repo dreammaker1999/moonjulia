@@ -323,7 +323,7 @@ fn convert_join_slots(
     }
   }
   let ssa_map = Array::make(ci.code.length() + 1, 0)
-  let inserted_unreachable_returns : Set[Int32] = Set::new()
+  let inserted_unreachable_returns : Set[Int32] = Set([])
   let initial = Array::make(slot_count + 1, None)
   for id in 1..<=ci.nargs {
     if id < initial.length() {
@@ -333,8 +333,8 @@ fn convert_join_slots(
   let worklist : Array[RenameWorkItem] = [
     { block: 1, pred: 0, incoming: initial, edge_values: None, },
   ]
-  let visited : Set[Int32] = Set::new()
-  let initial_upsilons : Set[(Int32, Int32)] = Set::new()
+  let visited : Set[Int32] = Set([])
+  let initial_upsilons : Set[(Int32, Int32)] = Set([])
   while !worklist.is_empty() {
     let item = match worklist.pop() {
       Some(item) => item
@@ -393,7 +393,7 @@ fn convert_join_slots(
         if initial_upsilons.contains(key) {
           continue
         }
-        initial_upsilons.add(key)
+        initial_upsilons.insert(key)
         let defined = placement.slot <= ci.nargs
         emit_phic_upsilon(
           placement,
@@ -478,9 +478,9 @@ fn convert_join_slots(
         } else {
           // 抛出调用就是原块尾：Julia 在其后插入 ReturnNode()，
           // 不能覆盖调用或它的 SSA 定义。
-          inserted_unreachable_returns.add(b)
+          inserted_unreachable_returns.insert(b)
         }
-        visited.add(b)
+        visited.insert(b)
         break
       }
       let original_statement = ci.code[inst - 1]
@@ -496,7 +496,7 @@ fn convert_join_slots(
       let original_statement = if enter_catch_unreachable {
         match original_statement {
           IRStatement::Enter(scope~, ..) =>
-            if scope.is_some() {
+            if scope is Some(_) {
               IRStatement::Enter(catch_dest=0, scope~)
             } else {
               IRStatement::Nothing
@@ -550,7 +550,7 @@ fn convert_join_slots(
             None => None
           }
       }
-      let replace_isdefined = isdefined_replacement.is_some()
+      let replace_isdefined = isdefined_replacement is Some(_)
       let constant_branch_value : Bool? = match original_statement {
         IRStatement::GotoIfNot(cond~, ..) =>
           match cond {
@@ -611,7 +611,7 @@ fn convert_join_slots(
         }
       }
       let statement = match statement {
-        IRStatement::GotoIfNot(cond~, dest~) if constant_true_branch =>
+        IRStatement::GotoIfNot(cond=_, dest=_) if constant_true_branch =>
           IRStatement::Nothing
         IRStatement::GotoIfNot(cond~, dest~) if constant_false_branch => {
           let dest_block = block_for_ircode(cfg, dest)
@@ -702,7 +702,7 @@ fn convert_join_slots(
         incoming[pin.slot] = Some(pin.original)
       }
     }
-    visited.add(b)
+    visited.insert(b)
     for successor in block.succs {
       if successor >= 1 && successor <= nblocks {
         worklist.push({
@@ -798,7 +798,7 @@ fn dead_const_quoted_expr(expr : IRExpr) -> String {
         IRValue::SSA(_) => "(" + args[0] + ")"
         _ => args[0]
       }
-      callee + "(" + args[1:].to_array().join(", ") + ")"
+      callee + "(" + args[1:].to_owned().join(", ") + ")"
     }
     _ => {
       let suffix = if args.is_empty() { "" } else { ", " + args.join(", ") }
@@ -1583,7 +1583,7 @@ fn compute_slot_block_liveness(cfg : CFG, du : SlotDefUse) -> SlotBlockLiveness 
     last_block = b
   }
   let live_in = use_bbs.copy()
-  let extra : Set[Int32] = Set::new()
+  let extra : Set[Int32] = Set([])
   let worklist : Array[Int32] = []
   for b in use_bbs {
     if b < 1 || b > cfg.blocks.length() {
@@ -1600,7 +1600,7 @@ fn compute_slot_block_liveness(cfg : CFG, du : SlotDefUse) -> SlotBlockLiveness 
     if use_bbs.contains(b) || extra.contains(b) {
       continue
     }
-    extra.add(b)
+    extra.insert(b)
     live_in.push(b)
     if b < 1 || b > cfg.blocks.length() {
       continue
@@ -1631,8 +1631,8 @@ fn iterated_dominance_frontier(
     heap.push((b, levels[b]))
   }
   let phi_blocks : Array[Int32] = []
-  let processed : Set[Int32] = Set::new()
-  let visited : Set[Int32] = Set::new()
+  let processed : Set[Int32] = Set([])
+  let visited : Set[Int32] = Set([])
   while !heap.is_empty() {
     let mut best = 0
     for i in 1..<heap.length() {
@@ -1652,7 +1652,7 @@ fn iterated_dominance_frontier(
           if processed.contains(succ) {
             continue
           }
-          processed.add(succ)
+          processed.insert(succ)
           if live.live_in_bbs.contains(succ) {
             phi_blocks.push(succ)
             if !live.def_bbs.contains(succ) {
@@ -1663,7 +1663,7 @@ fn iterated_dominance_frontier(
       }
       for child in domtree.children(active) {
         if !visited.contains(child) {
-          visited.add(child)
+          visited.insert(child)
           worklist.push(child)
         }
       }
@@ -1891,8 +1891,8 @@ fn block_for_ircode(cfg : CFG, inst : Int32) -> Int32 {
 }
 
 ///|
-pub fn format_ircode(ci : CodeInfo, ir : IRCode) -> String {
-  let out = StringBuilder::new()
+pub fn format_ircode(_ci : CodeInfo, ir : IRCode) -> String {
+  let out = StringBuilder()
   out.write_string("IRCODE args=")
   out.write_string(ir.arg_count.to_string())
   out.write_char('\n')

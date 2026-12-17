@@ -288,7 +288,7 @@ pub fn float_literal_underflows(raw0 : String, float32~ : Bool) -> Bool {
         }
     }
   }
-  let mantissa = lower.exact_view(start=0, end=mantissa_end).to_string()
+  let mantissa = lower.exact_view(start=0, end=mantissa_end).to_owned()
   if !mantissa.contains("1") &&
     !mantissa.contains("2") &&
     !mantissa.contains("3") &&
@@ -310,7 +310,7 @@ pub fn float_literal_underflows(raw0 : String, float32~ : Bool) -> Bool {
     match lower.find("p") {
       Some(index) => {
         let exponent = @string.parse_int(
-          lower.exact_view(start=index + 1, end=lower.length()).to_string(),
+          lower.exact_view(start=index + 1, end=lower.length()).to_owned(),
         ) catch {
           _ => 0
         }
@@ -469,7 +469,7 @@ fn char_from_hex_byte_escapes(body : String) -> Value {
 
 ///|
 /// 将连续的 `\xNN\xNN` UTF-8 字节转义解码为单个码点。
-fn decode_utf8_escaped_bytes(body : String) -> Int32? {
+fn _decode_utf8_escaped_bytes(body : String) -> Int32? {
   let chars = body.to_array()
   let bytes : Array[Int32] = []
   let mut i = 0

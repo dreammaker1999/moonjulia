@@ -128,7 +128,7 @@ fn compile_array_expr(
       )
     }
     let element_args = if start < args.length() {
-      args[start:].to_array()
+      args[start:].to_owned()
     } else {
       []
     }

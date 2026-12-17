@@ -36,7 +36,8 @@ test "recorded JuliaSyntax diagnostics corpus" {
     let version = match obj.get("version") {
       Some(Json::Array(a)) if a.length() == 2 =>
         match (a[0], a[1]) {
-          (Json::Number(ma), Json::Number(mi)) => (ma.to_int(), mi.to_int())
+          (Json::Number(ma, ..), Json::Number(mi, ..)) =>
+            (ma.to_int(), mi.to_int())
           _ => (1, 6)
         }
       _ => (1, 6)
@@ -45,8 +46,8 @@ test "recorded JuliaSyntax diagnostics corpus" {
       Some(Json::True) => true
       _ => false
     }
-    let stream = ParseStream::new(input, version~)
-    ignore(parse_bang(stream, rule~))
+    let stream = @julia_syntax.ParseStream::new(input, version~)
+    ignore(@julia_syntax.parse_bang(stream, rule~))
     let actual = stream.diagnostics()
     let expected = match obj.get("diagnostics") {
       Some(Json::Array(a)) => a
@@ -81,11 +82,11 @@ test "recorded JuliaSyntax diagnostics corpus" {
       }
       let a = actual[di]
       let expected_first = match e.get("first") {
-        Some(Json::Number(n)) => n.to_int() - 1
+        Some(Json::Number(n, ..)) => n.to_int() - 1
         _ => -1
       }
       let expected_last = match e.get("last") {
-        Some(Json::Number(n)) => n.to_int() - 1
+        Some(Json::Number(n, ..)) => n.to_int() - 1
         _ => -1
       }
       let expected_message = match e.get("message") {

@@ -1,5 +1,5 @@
 ///|
-#derive(Show)
+#derive(Debug)
 pub(all) struct IRValidationIssue {
   inst : Int32
   code : String
@@ -142,7 +142,7 @@ pub fn validate_ssa_dominance(
         issues.push({
           inst: use_inst,
           code: "ssa-definition-does-not-dominate-use",
-          message: "SSA\{def_id} B\{def_block} !dom B\{use_block}; idom=\{dom.idom(use_block)} preds=\{cfg.blocks[use_block - 1].preds} pdoms=\{cfg.blocks[use_block - 1].preds.map(fn(p) { if p > 0 { set_sorted(dom.dominators[p]).to_string() } else { "0" } })} doms=\{set_sorted(dom.dominators[use_block])}",
+          message: "SSA\{def_id} B\{def_block} !dom B\{use_block}; idom=\{dom.idom(use_block)} preds=\{Repr(cfg.blocks[use_block - 1].preds)} pdoms=\{Repr(cfg.blocks[use_block - 1].preds.map(fn(p) { if p > 0 { Repr(set_sorted(dom.dominators[p])).to_string() } else { "0" } }))} doms=\{Repr(set_sorted(dom.dominators[use_block]))}",
         })
       }
     }

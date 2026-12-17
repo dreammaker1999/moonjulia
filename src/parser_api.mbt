@@ -322,23 +322,23 @@ fn julia_repr_char(c : Char) -> String {
     return "'\\''"
   } else if c == '\\' {
     return "'\\\\'"
-  } else if c == '\x00' {
+  } else if c == '\u0000' {
     return "'\\0'"
-  } else if c == '\x07' {
+  } else if c == '\u0007' {
     return "'\\a'"
-  } else if c == '\x08' {
+  } else if c == '\u0008' {
     return "'\\b'"
   } else if c == '\t' {
     return "'\\t'"
   } else if c == '\n' {
     return "'\\n'"
-  } else if c == '\x0B' {
+  } else if c == '\u000B' {
     return "'\\v'"
-  } else if c == '\x0C' {
+  } else if c == '\u000C' {
     return "'\\f'"
   } else if c == '\r' {
     return "'\\r'"
-  } else if c == '\x1B' {
+  } else if c == '\u001B' {
     return "'\\e'"
   } else if is_julia_printable_codepoint(cp) {
     return "'" + c.to_string() + "'"
@@ -522,14 +522,14 @@ fn julia_escape_char_bits(u : Int64, next : Int64?) -> String {
       return name[c - 7]
     }
     if is_julia_printable_codepoint(c) {
-      return Char::from_int(c).to_string()
+      return Int32::unsafe_to_char(c).to_string()
     }
     return "\\x" + hex2(c)
   }
   if !julia_bits_isoverlong(u) && !julia_bits_ismalformed(u) {
     let cp = julia_bits_codepoint(u)
     if is_julia_printable_codepoint(cp) {
-      return Char::from_int(cp).to_string()
+      return Int32::unsafe_to_char(cp).to_string()
     }
     let next_hex = match next {
       Some(v) =>
@@ -632,7 +632,7 @@ fn julia_repr_string_codepoints(cps : Array[Int32]) -> String {
     } else if cp == 13 {
       out += "\\r"
     } else if is_julia_printable_codepoint(cp) {
-      out += Char::from_int(cp).to_string()
+      out += Int32::unsafe_to_char(cp).to_string()
     } else if cp <= 0x7f {
       out += "\\x" + hex2(cp)
     } else if cp <= 0xffff {
@@ -657,7 +657,7 @@ fn julia_repr_string_codepoints(cps : Array[Int32]) -> String {
 }
 
 ///|
-fn is_hex_char(c : Char) -> Bool {
+fn _is_hex_char(c : Char) -> Bool {
   (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 

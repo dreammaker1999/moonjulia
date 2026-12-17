@@ -19,17 +19,18 @@ fn llvm_for_source(source : String) -> Result[String, String] {
   if children.length() != 1 {
     return Err("expected one method")
   }
-  let ci = code_info_from_linear(children[0])
-  let cfg = compute_cfg(ci)
-  let inference = infer_code_info_with_arguments(ci, cfg, [
-    IRType::Int64,
-    IRType::Int64,
+  let ci = @julia_compiler.code_info_from_linear(children[0])
+  let cfg = @julia_compiler.compute_cfg(ci)
+  let inference = @julia_compiler.infer_code_info_with_arguments(ci, cfg, [
+    @julia_compiler.IRType::Int64,
+    @julia_compiler.IRType::Int64,
   ])
-  let ir = match convert_slot_to_ssa_with_inference(ci, cfg, Some(inference)) {
+  let ir = match
+    @julia_compiler.convert_slot_to_ssa_with_inference(ci, cfg, Some(inference)) {
     Some(ir) => ir
     None => return Err("IRCode")
   }
-  ircode_to_llvm(ir, function_name="test")
+  @julia_compiler.ircode_to_llvm(ir, function_name="test")
 }
 
 ///|
@@ -70,7 +71,7 @@ test "LLVM branch lowers comparison and mapped CFG targets" {
   assert_true(llvm.contains("icmp sgt i64"))
   assert_true(llvm.contains("br i1"))
   let labels = llvm.split("\n").filter(fn(line) { line.has_prefix("bb") })
-  assert_eq(labels.length(), 3)
+  assert_eq(labels.count(), 3)
   assert_true(llvm.contains("ret i64"))
 }
 

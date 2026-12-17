@@ -511,7 +511,7 @@ fn remove_vars_with_isdefined_check(
     }
     return
   }
-  if tree.value is Some(_) && tree.children.is_none() {
+  if tree.value is Some(_) && tree.children is None {
     return
   }
   for child in tree.children() {
@@ -527,7 +527,7 @@ fn unnecessary_newvar_ids(
   statements : Array[SyntaxTree],
 ) -> Set[Int32] {
   let vars : Map[Int32, Bool] = Map([])
-  let assigned_before_branch : Set[Int32] = Set::new()
+  let assigned_before_branch : Set[Int32] = Set([])
   for statement in statements {
     remove_vars_with_isdefined_check(vars, statement)
     match statement.head {
@@ -553,7 +553,7 @@ fn unnecessary_newvar_ids(
             let id = lhs.binding_id
             if vars.contains(id) {
               ignore(vars.remove(id))
-              assigned_before_branch.add(id)
+              assigned_before_branch.insert(id)
             }
           }
           _ => ()
@@ -1836,9 +1836,6 @@ fn compile_expr(
       compile_typed_comprehension(
         ty, generator, ctx, ir, needs_value, in_tail_pos,
       )
-    @expr.Value::Expr(head="call", args=call_args) if call_args.length() >= 1 &&
-      new_call_type_args(call_args[0]) is Some(_) =>
-      compile_new_call(call_args, ctx, ir, needs_value, in_tail_pos)
     @expr.Value::Sym(name) if name == "new" =>
       finish_value_expression(
         SyntaxTree::leaf("core", value="new"),
@@ -2115,7 +2112,7 @@ fn call_arg_is_const_read(
     return true
   }
   let name = match value.value.unwrap_or("").split("/").to_array().last() {
-    Some(name) => name.to_string()
+    Some(name) => name.to_owned()
     None => ""
   }
   let id = ctx.slot_ids.get(name).unwrap_or(slot_id_of(value))
@@ -2273,7 +2270,7 @@ fn compile_new_call(
         SyntaxTree::leaf("nothing"),
       )
       let value_arg = if is_valid_body_argument(ctx, value) ||
-        (actual_type.is_some() && value.head == "call") {
+        (actual_type is Some(_) && value.head == "call") {
         value
       } else {
         emit_tmp(ctx, ir, value)
@@ -3645,7 +3642,7 @@ fn compile_local_assignment_with_type(
     } else {
       None
     }
-    let type_arg = if box.is_some() && type_arg.head != "ssavalue" {
+    let type_arg = if box is Some(_) && type_arg.head != "ssavalue" {
       emit_tmp(ctx, ir, type_arg)
     } else {
       type_arg
@@ -4041,7 +4038,7 @@ fn collect_let_function_assigned_names(
     }
     let fn_body = match unwrapped {
       @expr.Value::Expr(head="function", args=[_, fn_body]) => Some(fn_body)
-      @expr.Value::Expr(head="=", args=[sig, fn_body]) if is_function_definition(
+      @expr.Value::Expr(head="=", args=[_sig, fn_body]) if is_function_definition(
           unwrapped,
         ) => Some(fn_body)
       _ => None
@@ -4784,7 +4781,7 @@ fn compile_islocal(
 fn eval_unquote_values(value : @expr.Value, out : Array[@expr.Value]) -> Unit {
   match value {
     @expr.Value::Expr(head="$", args=[inner]) => out.push(inner)
-    @expr.Value::Expr(args=children) =>
+    @expr.Value::Expr(args=children, ..) =>
       for child in children {
         eval_unquote_values(child, out)
       }
@@ -5101,13 +5098,13 @@ fn compile_at_eval(
 }
 
 ///|
-struct EnumDictEntry {
+priv struct EnumDictEntry {
   value : Int32
   name : String
 }
 
 ///|
-struct EnumDictTable {
+priv struct EnumDictTable {
   mut size : Int32
   mut count : Int32
   mut slots : Array[EnumDictEntry?]
@@ -5116,7 +5113,7 @@ struct EnumDictTable {
 ///|
 fn enum_hash(value : Int32) -> UInt64 {
   let seed = 0xbdd89aa982704029UL
-  let mut mixed = 3UL * seed - value.to_int64().to_uint64()
+  let mut mixed = 3UL * seed - value.to_int64().reinterpret_as_uint64()
   mixed = mixed ^ (mixed >> 32)
   mixed = mixed * 0x63652a4cd374b267UL
   mixed = mixed ^ (mixed >> 33)
@@ -5284,8 +5281,8 @@ fn compile_enum_macro(
     return None
   }
   let table : EnumDictTable = { size: 0, count: 0, slots: [], }
-  for member in members {
-    enum_dict_insert(table, member)
+  for kw_member in members {
+    enum_dict_insert(table, kw_member)
   }
   let mut dict_text = "Dict{" + base_type + ", Symbol}("
   let mut first_dict = true
@@ -5308,13 +5305,13 @@ fn compile_enum_macro(
   let ordered_members : Array[EnumDictEntry] = []
   for entry in table.slots {
     match entry {
-      Some(member) => {
-        ordered_members.push(member)
+      Some(kw_member2) => {
+        ordered_members.push(kw_member2)
         if !first_dict {
           dict_text += ", "
         }
         first_dict = false
-        dict_text += member.value.to_string() + " => :" + member.name
+        dict_text += kw_member2.value.to_string() + " => :" + kw_member2.name
       }
       None => ()
     }
@@ -5348,10 +5345,10 @@ fn compile_enum_macro(
     ])
   } else {
     let mut result : SyntaxTree? = None
-    for member in members {
+    for kw_member3 in members {
       let equality = enum_template_call("==", [
         x_node,
-        enum_template_value(member.value.to_string()),
+        enum_template_value(kw_member3.value.to_string()),
       ])
       match result {
         None => result = Some(equality)
@@ -5370,7 +5367,7 @@ fn compile_enum_macro(
     enum_template_value(type_name),
     enum_template_call("convert", [enum_template_value(base_type), x_node]),
   ])
-  let constructor = SyntaxTree::node("function", [
+  let kw_constructor = SyntaxTree::node("function", [
     enum_template_call(type_name, [
       SyntaxTree::node("::", [x_node, enum_template_value("Integer")]),
     ]),
@@ -5482,15 +5479,15 @@ fn compile_enum_macro(
   ])
 
   let statements = [
-    definition, constructor, namemap, typemin, typemax, hash_let, instances_let,
+    definition, kw_constructor, namemap, typemin, typemax, hash_let, instances_let,
   ]
-  for member in ordered_members {
+  for kw_member4 in ordered_members {
     statements.push(
       SyntaxTree::node("const", [
         SyntaxTree::node("=", [
-          enum_template_value(member.name),
+          enum_template_value(kw_member4.name),
           enum_template_call(type_name, [
-            enum_template_value(member.value.to_string()),
+            enum_template_value(kw_member4.value.to_string()),
           ]),
         ]),
       ]),
@@ -5513,8 +5510,8 @@ fn compile_enum_macro(
 fn macro_name_is(args : Array[@expr.Value], expected : String) -> Bool {
   let matches = fn(text : String) -> Bool {
     text == expected ||
-    (expected.has_prefix("@") && text.ends_with("." + expected)) ||
-    (!expected.has_prefix("@") && text.ends_with("." + expected))
+    (expected.has_prefix("@") && text.has_suffix("." + expected)) ||
+    (!expected.has_prefix("@") && text.has_suffix("." + expected))
   }
   match args.get(0) {
     Some(@expr.Value::Sym(name)) => matches(name)

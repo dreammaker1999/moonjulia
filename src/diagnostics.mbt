@@ -1,5 +1,6 @@
 ///|
 #derive(Eq, Debug)
+#warnings("-unused_constructor")
 pub enum DiagnosticLevel {
   Error
   Warning
@@ -65,7 +66,7 @@ pub fn any_error(diagnostics : Array[Diagnostic]) -> Bool {
 /// unchanged if the working directory is unavailable.
 pub fn file_url(filename : String) -> String {
   let absolute = if filename.has_prefix("/") ||
-    (filename.length() >= 2 && filename.substring(start=1, end=2) == ":") {
+    (filename.length() >= 2 && filename[1:2].to_owned() == ":") {
     filename
   } else {
     match @env.current_dir() {

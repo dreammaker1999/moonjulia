@@ -43,7 +43,7 @@ pub fn parse_recorded_cases(jsonl : String) -> Array[RecordedParserCase] {
     let version = match obj.get("version") {
       Some(Json::Array(a)) if a.length() == 2 =>
         match (a[0], a[1]) {
-          (Json::Number(major), Json::Number(minor)) =>
+          (Json::Number(major, ..), Json::Number(minor, ..)) =>
             Some((major.to_int(), minor.to_int()))
           _ => None
         }

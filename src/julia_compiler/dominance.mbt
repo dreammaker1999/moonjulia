@@ -62,13 +62,13 @@ pub fn DominatorTree::frontier(
 ///|
 pub fn compute_dominators(cfg : CFG) -> DominatorTree {
   let n = cfg.blocks.length()
-  let all : Set[Int32] = Set::new()
+  let all : Set[Int32] = Set([])
   for b in 1..<=n {
-    all.add(b)
+    all.insert(b)
   }
   let dominators : Array[Set[Int32]] = []
   for _ in 0..<=n {
-    dominators.push(Set::new())
+    dominators.push(Set([]))
   }
   if n >= 1 {
     dominators[1] = Set::from_array([1])
@@ -100,10 +100,10 @@ pub fn compute_dominators(cfg : CFG) -> DominatorTree {
         match new_set {
           None => new_set = Some(dominators[p].copy())
           Some(set) => {
-            let keep : Set[Int32] = Set::new()
+            let keep : Set[Int32] = Set([])
             for value in set {
               if dominators[p].contains(value) {
-                keep.add(value)
+                keep.insert(value)
               }
             }
             new_set = Some(keep)
@@ -112,11 +112,11 @@ pub fn compute_dominators(cfg : CFG) -> DominatorTree {
       }
       let updated = match new_set {
         Some(set) => set
-        None => Set::new()
+        None => Set([])
       }
       // 只有从入口可达的块才支配自身；全为死前驱的块保持空集。
       if has_reachable_pred {
-        updated.add(b)
+        updated.insert(b)
       } else {
         updated.clear()
       }
@@ -161,7 +161,7 @@ fn build_dominator_tree(
   }
   let frontier : Array[Set[Int32]] = []
   for _ in 0..<=n {
-    frontier.push(Set::new())
+    frontier.push(Set([]))
   }
   for b in 1..<=n {
     let preds = cfg.blocks[b - 1].preds.filter(fn(p) { p > 0 })
@@ -171,7 +171,7 @@ fn build_dominator_tree(
     for p in preds {
       let mut runner = p
       while runner != 0 && runner != idom[b] {
-        frontier[runner].add(b)
+        frontier[runner].insert(b)
         runner = idom[runner]
       }
     }

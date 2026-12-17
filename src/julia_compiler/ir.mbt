@@ -1,19 +1,19 @@
 ///|
 /// 编译器中端使用的 1-based SSA 值引用。指令索引与 CodeInfo.code 相同。
-#derive(Show, Eq)
+#derive(Debug, Eq)
 pub(all) struct SSAValue {
   id : Int32
 }
 
 ///|
 /// Core.SlotNumber；与方法参数 Argument 不同，slot 也包含 #self#。
-#derive(Show, Eq)
+#derive(Debug, Eq)
 pub(all) struct SlotNumber {
   id : Int32
 }
 
 ///|
-#derive(Show, Eq)
+#derive(Debug, Eq)
 pub(all) struct GlobalRef {
   module_name : String
   name : String
@@ -40,7 +40,7 @@ pub(all) enum IRValue {
 }
 
 ///|
-#derive(Show)
+#derive(Debug)
 pub(all) enum IRLiteral {
   Nothing
   Bool(Bool)
@@ -88,7 +88,7 @@ pub(all) enum IRStatement {
 }
 
 ///|
-#derive(Show, Eq)
+#derive(Debug, Eq)
 pub(all) struct SlotMetadata {
   name : String
   flags : Int32

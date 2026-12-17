@@ -3,6 +3,7 @@
 /// arbitrary-size integers via BigInt and normalizes numeric spelling;
 /// fixed-width selection is handled by `julia_integer_width`.
 #derive(Debug)
+#warnings("-unused_constructor")
 pub enum JuliaLiteralValue {
   SymbolValue(String)
   IntegerValue(String, String) // normalized decimal, Julia type suffix
@@ -48,7 +49,7 @@ fn parse_radix_magnitude(digits : String, radix : Int32) -> BigInt {
 
 ///|
 fn parse_bigint_quiet(text : String, fallback : BigInt) -> BigInt {
-  @bigint.parse_bigint(text) catch {
+  @string.parse_bigint(text) catch {
     _ => fallback
   }
 }
@@ -62,12 +63,12 @@ pub fn julia_integer_width(
   if kind == k_integer {
     let int64_min = BigInt::from_int64(-9223372036854775808L)
     let int64_max = BigInt::from_int64(9223372036854775807L)
-    let int128_min = @bigint.parse_bigint(
+    let int128_min = @string.parse_bigint(
       "-170141183460469231731687303715884105728",
     ) catch {
       _ => value
     }
-    let int128_max = @bigint.parse_bigint(
+    let int128_max = @string.parse_bigint(
       "170141183460469231731687303715884105727",
     ) catch {
       _ => value
@@ -164,9 +165,9 @@ pub fn parse_integer_literal(text : String, kind : Kind) -> JuliaLiteralValue {
   let normalized = normalize_number_text(text)
   let negative = normalized.has_prefix("-")
   let unsigned = if negative {
-    normalized.substring(start=1, end=normalized.length())
+    normalized[1:normalized.length()].to_owned()
   } else if normalized.has_prefix("+") {
-    normalized.substring(start=1, end=normalized.length())
+    normalized[1:normalized.length()].to_owned()
   } else {
     normalized
   }
@@ -182,7 +183,7 @@ pub fn parse_integer_literal(text : String, kind : Kind) -> JuliaLiteralValue {
   let digits = if radix == 10 {
     unsigned
   } else if unsigned.length() >= 2 {
-    unsigned.substring(start=2, end=unsigned.length())
+    unsigned[2:unsigned.length()].to_owned()
   } else {
     unsigned
   }
@@ -635,11 +636,11 @@ fn float_exponent(text : String) -> (Int32, Bool)? {
   if e < 0 {
     return None
   }
-  let mut exp_text = text.substring(start=e + 1, end=text.length())
+  let mut exp_text = text[e + 1:text.length()].to_owned()
   let mut negative = false
   if exp_text.has_prefix("+") || exp_text.has_prefix("-") {
     negative = exp_text.has_prefix("-")
-    exp_text = exp_text.substring(start=1, end=exp_text.length())
+    exp_text = exp_text[1:exp_text.length()].to_owned()
   }
   let mut exp = 0
   for c in exp_text {
@@ -791,7 +792,9 @@ pub fn literal_sexpr_value(text : String, kind : Kind, flags : Int32) -> String 
         }
         s + "'"
       } else {
-        repr_moon_char(Char::from_int(julia_bits_codepoint(u)).to_string())
+        repr_moon_char(
+          Int32::unsafe_to_char(julia_bits_codepoint(u)).to_string(),
+        )
       }
     } else {
       "''"
@@ -810,7 +813,7 @@ fn format_radix_magnitude(value : String, type_name : String) -> String {
     // (repr(BigInt) has no fixed-width `0x` form).
     return value
   }
-  let big = @bigint.BigInt::from_string(value) catch { _ => return value }
+  let big = @string.parse_bigint(value) catch { _ => return value }
   let hex = big.to_string(radix=16)
   // Julia `repr` of unsigned integers pads to the width of their type.
   let width = if type_name == "UInt8" {
@@ -897,18 +900,15 @@ fn double_shortest_digits(value : Double) -> (String, Int32) {
   let mut exp = 0
   match s.find("e") {
     Some(i) => {
-      exp = @string.parse_int(s.substring(start=i + 1, end=s.length())) catch {
-        _ => 0
-      }
-      mant = s.substring(start=0, end=i)
+      exp = @string.parse_int(s[i + 1:s.length()].to_owned()) catch { _ => 0 }
+      mant = s[0:i].to_owned()
     }
     None => ()
   }
   match mant.find(".") {
     Some(i) => {
       exp -= mant.length() - i - 1
-      mant = mant.substring(start=0, end=i) +
-        mant.substring(start=i + 1, end=mant.length())
+      mant = mant[0:i].to_owned() + mant[i + 1:mant.length()].to_owned()
     }
     None => ()
   }
@@ -917,9 +917,9 @@ fn double_shortest_digits(value : Double) -> (String, Int32) {
   while start < mchars.length() - 1 && mchars[start] == '0' {
     start += 1
   }
-  let mut digits = mant.substring(start~, end=mant.length())
+  let mut digits = mant[start:mant.length()].to_owned()
   while digits.length() > 1 && digits.has_suffix("0") {
-    digits = digits.substring(start=0, end=digits.length() - 1)
+    digits = digits[0:digits.length() - 1].to_owned()
     exp += 1
   }
   (digits, exp)
@@ -936,8 +936,8 @@ fn double_shortest_digits(value : Double) -> (String, Int32) {
 /// from double rounding.
 fn float32_shortest_digits(value : Double) -> (String, Int32) {
   let bits = Float::reinterpret_as_uint(Float::from_double(value))
-  let mant = (bits & 0x7FFFFFU).to_int()
-  let biased = ((bits >> 23) & 0xFFU).to_int()
+  let mant = (bits & 0x7FFFFFU).reinterpret_as_int()
+  let biased = ((bits >> 23) & 0xFFU).reinterpret_as_int()
   let mf : Int32 = if biased == 0 { mant } else { mant.lor(0x800000) }
   let ef : Int32 = if biased == 0 { -149 } else { biased - 150 }
   let ush : Int32 = if mant == 0 && biased > 1 { 1 } else { 0 }
@@ -1036,13 +1036,13 @@ fn float32_shortest_digits(value : Double) -> (String, Int32) {
 /// Round a digit string to `p` digits using round-half-even (the Ryu
 /// tie-breaking rule).  The result carries one extra digit when rounding
 /// overflows (e.g. "999" at p=2 -> "100").
-fn round_half_even_digits(digits : String, p : Int32) -> String {
+fn _round_half_even_digits(digits : String, p : Int32) -> String {
   if p >= digits.length() {
     return digits
   }
   let dchars = digits.to_array()
   let next = dchars[p]
-  let prefix = digits.substring(start=0, end=p)
+  let prefix = digits[0:p].to_owned()
   if next < '5' {
     return prefix
   }
@@ -1073,7 +1073,7 @@ fn round_half_even_digits(digits : String, p : Int32) -> String {
       buf[i] = '0'
       i -= 1
     } else {
-      buf[i] = Char::from_int(buf[i].to_int() + 1)
+      buf[i] = Int32::unsafe_to_char(buf[i].to_int() + 1)
       return String::from_array(buf)
     }
   }
@@ -1109,9 +1109,7 @@ fn render_shortest_digits(
       }
       b + ".0"
     } else {
-      digits.substring(start=0, end=pt) +
-      "." +
-      digits.substring(start=pt, end=olength)
+      digits[0:pt].to_owned() + "." + digits[pt:olength].to_owned()
     }
     sign + body + suffix
   } else {
@@ -1123,9 +1121,7 @@ fn render_shortest_digits(
       exp2.to_string()
     }
     let mantissa = if olength > 1 {
-      digits.substring(start=0, end=1) +
-      "." +
-      digits.substring(start=1, end=olength)
+      digits[0:1].to_owned() + "." + digits[1:olength].to_owned()
     } else {
       digits + ".0"
     }
@@ -1141,14 +1137,14 @@ fn eval_hex_float_value(text : String) -> Double {
   let mut sign = 1.0
   if s.has_prefix("-") {
     sign = -1.0
-    s = s.substring(start=1, end=s.length())
+    s = s[1:s.length()].to_owned()
   } else if s.has_prefix("+") {
-    s = s.substring(start=1, end=s.length())
+    s = s[1:s.length()].to_owned()
   }
   if !s.has_prefix("0x") {
     return @double.not_a_number
   }
-  s = s.substring(start=2, end=s.length())
+  s = s[2:s.length()].to_owned()
   let mut exp = 0
   let mut pidx = -1
   let chars = s.to_array()
@@ -1158,9 +1154,9 @@ fn eval_hex_float_value(text : String) -> Double {
     }
   }
   let mantissa = if pidx >= 0 {
-    let exp_text = s.substring(start=pidx + 1, end=s.length())
+    let exp_text = s[pidx + 1:s.length()].to_owned()
     exp = @string.parse_int(exp_text) catch { _ => 0 }
-    s.substring(start=0, end=pidx)
+    s[0:pidx].to_owned()
   } else {
     s
   }
@@ -1169,8 +1165,8 @@ fn eval_hex_float_value(text : String) -> Double {
   let dot = mantissa.find(".")
   match dot {
     Some(i) => {
-      int_part = mantissa.substring(start=0, end=i)
-      frac_part = mantissa.substring(start=i + 1, end=mantissa.length())
+      int_part = mantissa[0:i].to_owned()
+      frac_part = mantissa[i + 1:mantissa.length()].to_owned()
     }
     None => ()
   }

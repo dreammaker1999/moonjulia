@@ -4,10 +4,10 @@ test "recorded JuliaSyntax parser smoke cases" {
     #|{"production":"parse_toplevel","input":"x + 1","expected":"(toplevel (call-i x + 1))","regex":false}
     #|{"production":"parse_eq","input":"f(x) = x^2 + 1","expected":"(function-= (call f x) (call-i (call-i x ^ 2) + 1))","regex":false}
     #|{"production":"parse_call","input":"f(a, b=2)","expected":"(call f a (= b 2))","regex":false}
-  let cases = parse_recorded_cases(jsonl)
+  let cases = @julia_syntax.parse_recorded_cases(jsonl)
   assert_eq(cases.length(), 3)
   for case in cases {
-    let actual = run_recorded_case(case)
+    let actual = @julia_syntax.run_recorded_case(case)
     assert_eq(actual, case.expected.unwrap_or(""))
   }
 }
@@ -18,14 +18,14 @@ test "recorded JuliaSyntax parser corpus" {
   let text = @fs.read_file_to_string(path) catch {
     _ => fail("missing parser corpus: \{path} (run from moonbit module root)")
   }
-  let cases = parse_recorded_cases(text)
+  let cases = @julia_syntax.parse_recorded_cases(text)
   let mut failures = 0
   for i, case in cases {
     let expected = case.expected.unwrap_or("")
     if expected.is_empty() {
       continue
     }
-    let actual = run_recorded_case(case)
+    let actual = @julia_syntax.run_recorded_case(case)
     if actual != expected {
       failures += 1
       if failures <= 10 {
@@ -55,27 +55,27 @@ test "unicode normalization in tree conversion" {
     ),
   ]
   for (production, input, expected) in cases {
-    let actual = parse_production_syntax(input, production).to_sexpr()
+    let actual = @julia_syntax.parse_production_syntax(input, production).to_sexpr()
     assert_eq(actual, expected, msg=input)
   }
   assert_eq(
-    parse_production_syntax("a \u{00B7} b", "parse_eq").to_sexpr(),
+    @julia_syntax.parse_production_syntax("a \u{00B7} b", "parse_eq").to_sexpr(),
     "(call-i a \u{22C5} b)",
   )
   assert_eq(
-    parse_production_syntax("a \u{0387} b", "parse_eq").to_sexpr(),
+    @julia_syntax.parse_production_syntax("a \u{0387} b", "parse_eq").to_sexpr(),
     "(call-i a \u{22C5} b)",
   )
   assert_eq(
-    parse_production_syntax("a \u{2212} b", "parse_expr").to_sexpr(),
+    @julia_syntax.parse_production_syntax("a \u{2212} b", "parse_expr").to_sexpr(),
     "(call-i a - b)",
   )
   assert_eq(
-    parse_production_syntax("a \u{2212}= b", "parse_eq").to_sexpr(),
+    @julia_syntax.parse_production_syntax("a \u{2212}= b", "parse_eq").to_sexpr(),
     "(op= a - b)",
   )
   assert_eq(
-    parse_production_syntax("a .\u{2212}= b", "parse_eq").to_sexpr(),
+    @julia_syntax.parse_production_syntax("a .\u{2212}= b", "parse_eq").to_sexpr(),
     "(.op= a - b)",
   )
 }

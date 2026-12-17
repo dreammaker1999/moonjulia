@@ -33,10 +33,10 @@ fn inert_import_path(value : @expr.Value) -> SyntaxTree {
 ///|
 fn compile_one_import_spec(value : @expr.Value) -> SyntaxTree {
   match value {
-    @expr.Value::Expr(head="as", args=[path, alias]) => {
-      let alias_node = match alias {
+    @expr.Value::Expr(head="as", args=[path, kw_alias]) => {
+      let alias_node = match kw_alias {
         @expr.Value::Sym(name) => SyntaxTree::leaf("value", value=name)
-        _ => SyntaxTree::leaf("value", value=@expr.serialize(alias))
+        _ => SyntaxTree::leaf("value", value=@expr.serialize(kw_alias))
       }
       SyntaxTree::node("inert", [
         SyntaxTree::node("as", [import_path_node(path), alias_node]),

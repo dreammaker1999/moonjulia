@@ -109,7 +109,7 @@ fn Lexer::position(self : Lexer) -> Int32 {
 }
 
 ///|
-fn Lexer::peekchar(self : Lexer) -> Int32 {
+fn Lexer::_peekchar(self : Lexer) -> Int32 {
   self.c2
 }
 
@@ -169,7 +169,7 @@ fn Lexer::accept_one_of(self : Lexer, chars : String) -> Bool {
     return false
   }
   for c in chars {
-    if c.to_uint() == cp.to_uint() {
+    if c.to_uint() == cp.reinterpret_as_uint() {
       self.readchar() |> ignore
       return true
     }

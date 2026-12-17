@@ -363,7 +363,7 @@ fn macro_name_last_orig_kind(
 }
 
 ///|
-fn macro_name_text(ps : ParseState, mark : ParseStreamPosition) -> String {
+fn _macro_name_text(ps : ParseState, mark : ParseStreamPosition) -> String {
   let nodes = ps.stream.output_nodes()
   let start = mark.node_index
   let mut i = nodes.length() - 1

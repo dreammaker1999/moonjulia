@@ -1,5 +1,5 @@
 ///|
-struct TypegroupEntry {
+priv struct TypegroupEntry {
   name : String
   name_slot : SyntaxTree
   mut info : SyntaxTree
@@ -638,8 +638,8 @@ fn collect_struct_fields(
               types.push(struct_field_type(arg))
             }
             let index = names.length()
-            let (atomic, is_const) = struct_field_attrs(arg)
-            if atomic {
+            let (kw_atomic, is_const) = struct_field_attrs(arg)
+            if kw_atomic {
               attrs.push((index, "atomic"))
             }
             if is_const {
@@ -684,8 +684,8 @@ fn struct_field_name(field : @expr.Value) -> String? {
 fn struct_field_attrs(field : @expr.Value) -> (Bool, Bool) {
   match field {
     @expr.Value::Expr(head="const", args=[inner]) => {
-      let (atomic, _) = struct_field_attrs(inner)
-      (atomic, true)
+      let (kw_atomic2, _) = struct_field_attrs(inner)
+      (kw_atomic2, true)
     }
     @expr.Value::Expr(head="macrocall", args=macro_args) =>
       (macro_name_is(macro_args, "@atomic"), false)

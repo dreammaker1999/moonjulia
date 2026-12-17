@@ -275,7 +275,7 @@ fn int_hex(value : Int32) -> String {
     raw.push(digits.get_char(digit).unwrap_or('0'))
     n /= 16
   }
-  let padded = StringBuilder::new()
+  let padded = StringBuilder()
   for _ in raw.length()..<8 {
     padded.write_char('0')
   }

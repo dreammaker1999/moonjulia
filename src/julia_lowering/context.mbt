@@ -17,7 +17,7 @@ pub struct FinallyFrame {
 ///|
 /// 一个 lambda/toplevel thunk 的绑定表。当前阶段记录 slot 名、定义状态和
 /// let 硬作用域；后续 scope/binding analysis 会补充捕获与 single-assign 信息。
-let next_lowering_context_id : Ref[Int32] = Ref::new(0)
+let next_lowering_context_id : Ref[Int32] = Ref(0)
 
 ///|
 pub struct LoweringContext {
@@ -566,7 +566,7 @@ fn LoweringContext::outer_has_slot(
 }
 
 ///|
-fn LoweringContext::outer_slot_is_ssa_binding(
+fn LoweringContext::_outer_slot_is_ssa_binding(
   self : LoweringContext,
   name : String,
 ) -> Bool {
@@ -581,7 +581,7 @@ fn LoweringContext::outer_slot_is_ssa_binding(
 }
 
 ///|
-fn LoweringContext::outer_slot_is_boxed_capture(
+fn LoweringContext::_outer_slot_is_boxed_capture(
   self : LoweringContext,
   name : String,
 ) -> Bool {
@@ -883,7 +883,7 @@ fn LoweringContext::slot_header(
           compiler_ordered.push(id)
         } else if self.slot_is_remapped_argument.get(id).unwrap_or(false) &&
           self.slot_remap_origin.get(id).unwrap_or(0) != 0 &&
-          self.slot_type(id).is_some() {
+          self.slot_type(id) is Some(_) {
           compiler_ordered.push(id)
         } else {
           binding_ordered.push(id)
@@ -893,7 +893,7 @@ fn LoweringContext::slot_header(
     for i in 0..<self.slots.length() {
       let id = i + 1
       if self.slot_is_remapped_argument.get(id).unwrap_or(false) &&
-        self.slot_type(id).is_none() &&
+        self.slot_type(id) is None &&
         !ordered_ids.contains(id) &&
         !binding_ordered.contains(id) &&
         !compiler_ordered.contains(id) {
@@ -1080,7 +1080,7 @@ fn LoweringContext::slot_header(
       has_convert_temp = true
     }
     if self.closure_boxed_ids.get(id).unwrap_or(false) &&
-      self.slot_type(id).is_some() {
+      self.slot_type(id) is Some(_) {
       has_typed_capture_box = true
     }
   }
@@ -1548,21 +1548,21 @@ fn large_integer_node(text : String, callee : @expr.Value) -> SyntaxTree {
 }
 
 ///|
-struct BigUInt {
+priv struct BigUInt {
   limbs : Array[UInt32]
 }
 
 ///|
 fn bigint_from_digits(digits : String, radix : Int32) -> BigUInt {
   let value = { limbs: [0U], }
-  let base = radix.to_uint()
+  let base = radix.reinterpret_as_uint()
   for c in digits {
     let digit = if c >= '0' && c <= '9' {
-      (c.to_int() - '0'.to_int()).to_uint()
+      (c.to_int() - '0'.to_int()).reinterpret_as_uint()
     } else if c >= 'a' && c <= 'f' {
-      (c.to_int() - 'a'.to_int() + 10).to_uint()
+      (c.to_int() - 'a'.to_int() + 10).reinterpret_as_uint()
     } else if c >= 'A' && c <= 'F' {
-      (c.to_int() - 'A'.to_int() + 10).to_uint()
+      (c.to_int() - 'A'.to_int() + 10).reinterpret_as_uint()
     } else {
       0U
     }
@@ -1615,9 +1615,9 @@ fn bigint_to_decimal(value : BigUInt) -> String {
   let out : Array[Char] = []
   while !bigint_is_zero(value) {
     let digit = bigint_div_small(value, 10U)
-    out.push(Char::from_int('0'.to_int() + digit.to_int()))
+    out.push(Int32::unsafe_to_char('0'.to_int() + digit.reinterpret_as_int()))
   }
-  let builder = StringBuilder::new()
+  let builder = StringBuilder()
   let mut i = out.length()
   while i > 0 {
     i -= 1
@@ -1632,12 +1632,12 @@ fn bigint_to_hex(value : BigUInt, min_width : Int32) -> String {
   let out : Array[Char] = []
   while !bigint_is_zero(value) {
     let digit = bigint_div_small(value, 16U)
-    out.push(digits.get_char(digit.to_int()).unwrap_or('0'))
+    out.push(digits.get_char(digit.reinterpret_as_int()).unwrap_or('0'))
   }
   while out.length() < min_width {
     out.push('0')
   }
-  let builder = StringBuilder::new()
+  let builder = StringBuilder()
   let mut i = out.length()
   while i > 0 {
     i -= 1
@@ -1749,7 +1749,7 @@ fn julia_float_to_string(f : Double) -> String {
     } else if digits.length() == 1 {
       scientific = digits + ".0"
     } else {
-      scientific = digits[0:1].to_string() + "." + digits[1:].to_string()
+      scientific = digits[0:1].to_owned() + "." + digits[1:].to_owned()
     }
     sign + scientific + "e" + exponent.to_string()
   } else if raw_exponent != 0 {
@@ -1773,9 +1773,9 @@ fn julia_float_to_string(f : Double) -> String {
       }
       fixed.write_string(".0")
     } else {
-      fixed.write_string(digits[0:point].to_string())
+      fixed.write_string(digits[0:point].to_owned())
       fixed.write_char('.')
-      fixed.write_string(digits[point:].to_string())
+      fixed.write_string(digits[point:].to_owned())
     }
     sign + fixed.to_string()
   } else {
@@ -1812,10 +1812,10 @@ fn format_julia_float32(f : Float) -> String {
 
 ///|
 fn char_repr(bits : UInt32) -> String {
-  let b0 = ((bits >> 24) & 0xffU).to_int()
-  let b1 = ((bits >> 16) & 0xffU).to_int()
-  let b2 = ((bits >> 8) & 0xffU).to_int()
-  let b3 = (bits & 0xffU).to_int()
+  let b0 = ((bits >> 24) & 0xffU).reinterpret_as_int()
+  let b1 = ((bits >> 16) & 0xffU).reinterpret_as_int()
+  let b2 = ((bits >> 8) & 0xffU).reinterpret_as_int()
+  let b3 = (bits & 0xffU).reinterpret_as_int()
   let cp = if b0 < 0x80 {
     b0
   } else if (b0 & 0xe0) == 0xc0 {
@@ -1846,7 +1846,7 @@ fn char_repr(bits : UInt32) -> String {
   } else if cp == 11 {
     "'\\v'"
   } else if cp >= 32 && cp != 127 {
-    "'" + Char::from_int(cp).to_string() + "'"
+    "'" + Int32::unsafe_to_char(cp).to_string() + "'"
   } else if cp == 0 {
     "'\\0'"
   } else if cp <= 0xff {

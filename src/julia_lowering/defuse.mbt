@@ -1,7 +1,7 @@
 ///|
 /// binding_analysis.jl `DefUseState`。集合以 id->true 的 Map 表示，
 /// 以便精确复制 Julia 的 Set 并保留相同的 kill/restore 语义。
-struct DefUseState {
+priv struct DefUseState {
   unused : Map[Int32, Bool]
   live : Map[Int32, Bool]
   seen : Map[Int32, Bool]
@@ -236,7 +236,7 @@ fn du_visit_test(
 ) -> Bool {
   match value {
     @expr.Value::Expr(head="&&", args~) => {
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for term in args {
         if du_visit(ctx, state, term) {
           has_label.val = true
@@ -245,7 +245,7 @@ fn du_visit_test(
       has_label.val
     }
     @expr.Value::Expr(head="block", args~) if !args.is_empty() => {
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for i in 0..<(args.length() - 1) {
         if du_visit(ctx, state, args[i]) {
           has_label.val = true
@@ -294,7 +294,7 @@ fn du_visit(
           }
         None => ()
       }
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for child in call_args {
         if du_visit(ctx, state, child) {
           has_label.val = true
@@ -336,7 +336,7 @@ fn du_visit(
       // 映射体与后续 iteration 的 body 属于生成器闭包；外层驱动
       // lambda 只求值第一层 iterable。不能把内层同名变量的读取
       // 沿 outer_ctx 记到外层迭代槽。
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       match specs.get(0) {
         Some(spec) => {
           let actual = generator_iteration_specs(spec)
@@ -366,7 +366,7 @@ fn du_visit(
           None => ()
         }
       }
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for child in args {
         if du_visit(ctx, state, child) {
           has_label.val = true
@@ -386,7 +386,7 @@ fn du_visit(
     @expr.Value::Expr(head="generated_return", args=[value]) =>
       du_visit(ctx, state, value)
     @expr.Value::Expr(head="local", args~) => {
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for child in args {
         match child {
           @expr.Value::Sym(_) =>
@@ -410,7 +410,7 @@ fn du_visit(
     }
     @expr.Value::Expr(head="&&" | "||", args~) => {
       let previous : Array[Map[Int32, Bool]] = []
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for i in 0..<args.length() {
         if i > 0 {
           previous.push(copy_id_set(state.live))
@@ -438,7 +438,7 @@ fn du_visit(
       args~,
     ) => {
       let prev = copy_id_set(state.live)
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for i in 0..<args.length() {
         let child_label = if i == 0 &&
           value is @expr.Value::Expr(head="if" | "elseif", ..) {
@@ -461,7 +461,7 @@ fn du_visit(
     @expr.Value::Expr(head="while" | "_while" | "_do_while", args~) => {
       let prev = copy_id_set(state.live)
       let old_decl = du_enter_loop(state)
-      let has_label = Ref::new(false)
+      let has_label = Ref(false)
       for i in 0..<args.length() {
         let child_label = if i == 0 &&
           value is @expr.Value::Expr(head="while" | "_while", ..) {
@@ -503,8 +503,7 @@ fn du_visit(
       false
     @expr.Value::Quote(_) => false
     @expr.Value::Expr(
-      head="meta"
-      | "inbounds"
+      head="inbounds"
       | "boundscheck"
       | "noinline"
       | "loopinfo"
@@ -519,8 +518,8 @@ fn du_visit(
       | "inline",
       ..
     ) => false
-    @expr.Value::Expr(args~) => {
-      let has_label = Ref::new(false)
+    @expr.Value::Expr(args~, ..) => {
+      let has_label = Ref(false)
       for child in args {
         if du_visit(ctx, state, child) {
           has_label.val = true

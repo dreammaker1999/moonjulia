@@ -628,7 +628,7 @@ fn parse_global_local_const_vars(ps : ParseState) -> Bool {
 }
 
 ///|
-fn parse_import_export(
+fn _parse_import_export(
   ps : ParseState,
   mark : ParseStreamPosition,
   kind : Kind,

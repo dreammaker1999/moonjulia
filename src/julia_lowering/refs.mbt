@@ -164,7 +164,7 @@ fn prepare_ref_components(
       }
       let arr_node = match compiled[0] {
         RefComponent::Frozen(node) => node
-        RefComponent::Source(value) | RefComponent::DeferredSource(value) =>
+        RefComponent::Source(_) | RefComponent::DeferredSource(_) =>
           // has_beginend 时数组已在上方冻结；此分支仅作兜底。
           emit_tmp(
             ctx,
@@ -201,7 +201,7 @@ fn prepare_ref_components(
 fn expression_mentions_beginend(value : @expr.Value) -> Bool {
   match value {
     @expr.Value::Sym("begin") | @expr.Value::Sym("end") => true
-    @expr.Value::Expr(args=children) => {
+    @expr.Value::Expr(args=children, ..) => {
       for child in children {
         if expression_mentions_beginend(child) {
           return true
@@ -891,7 +891,7 @@ fn compile_indexed_destructuring(
     Some(slot) => slot_id_of(slot)
     None => 0
   }
-  if state_slot.is_none() && lhs_items.length() > 1 {
+  if state_slot is None && lhs_items.length() > 1 {
     let slot = new_destructuring_state_slot(ctx)
     state_id = slot_id_of(slot)
     state_slot = Some(slot)

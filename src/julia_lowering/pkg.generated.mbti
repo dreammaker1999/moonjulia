@@ -30,8 +30,6 @@ pub fn value_from_jexpr(@julia_syntax.JExpr) -> @expr.Value
 // Errors
 
 // Types and methods
-type BigUInt
-
 pub(all) struct BindingInfo {
   id : Int32
   name : String
@@ -53,14 +51,6 @@ pub(all) struct Bindings {
   codeinfo_assignments : Map[Int32, Int32]
 }
 pub fn Bindings::new() -> Self
-
-type DeclarationScope
-
-type DefUseState
-
-type EnumDictEntry
-
-type EnumDictTable
 
 pub struct FinallyAction {
   on_exit : String
@@ -252,8 +242,6 @@ pub fn StaticMacroEnvironment::collect_preamble(Self, @expr.Value) -> Unit
 pub fn StaticMacroEnvironment::expand(Self, @expr.Value) -> @expr.Value
 pub fn StaticMacroEnvironment::new() -> Self
 
-type SyntaxScope
-
 pub(all) struct SyntaxTree {
   head : String
   value : String?
@@ -284,8 +272,6 @@ pub fn SyntaxTree::value_option(Self) -> String
 pub fn SyntaxTree::with_global_module(Self, String) -> Self
 pub fn SyntaxTree::with_runtime_symbol(Self) -> Self
 pub fn SyntaxTree::with_runtime_value(Self, String, String, quoted? : Bool) -> Self
-
-type TypegroupEntry
 
 // Type aliases
 pub type IdTag = Int32

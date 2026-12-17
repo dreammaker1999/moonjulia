@@ -521,7 +521,7 @@ fn compile_broadcast_operand(
       compile_broadcast_term(value, ctx, ir)
     @expr.Value::Expr(head=".", args=[_, @expr.Value::Expr(head="tuple", ..)]) =>
       compile_broadcast_term(value, ctx, ir)
-    @expr.Value::Expr(head=h, args~) if h == ".&&" || h == ".||" =>
+    @expr.Value::Expr(head=h, args=_) if h == ".&&" || h == ".||" =>
       compile_broadcast_term(value, ctx, ir)
     _ => {
       let compiled = match compile_value(value, ctx, ir, true, false) {
@@ -635,7 +635,7 @@ fn property_name_node(name : @expr.Value) -> SyntaxTree {
 ///|
 /// 类型转换对应 `closure_conversion.convert_for_type_decl`：
 /// `isa` 成功时跳过转换；失败时先 `convert`，再 `typeassert`。
-fn convert_typed_rhs(
+fn _convert_typed_rhs(
   value : SyntaxTree,
   ty : @expr.Value,
   ctx : LoweringContext,

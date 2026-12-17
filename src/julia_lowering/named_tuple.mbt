@@ -87,7 +87,7 @@ fn compile_named_tuple(
         }
       @expr.Value::Expr(head="...", args=[value]) => {
         flush()
-        if current.is_none() {
+        if current is None {
           current = Some(emit_tmp(ctx, ir, core_call("NamedTuple", [])))
         }
         let node = compile_value(value, ctx, ir, true, false).unwrap_or(
