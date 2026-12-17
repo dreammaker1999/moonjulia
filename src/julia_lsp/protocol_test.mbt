@@ -5,8 +5,8 @@ test "LSP Content-Length framing" {
   ) catch {
     _ => fail("invalid JSON")
   }
-  let framed = encode_message(message)
-  let header_end = split_header(framed)
+  let framed = @julia_lsp.encode_message(message)
+  let header_end = @julia_lsp.split_header(framed)
   assert_true(header_end is Some(_))
   match header_end {
     Some((body_start, length)) => {

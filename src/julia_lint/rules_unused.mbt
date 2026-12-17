@@ -75,7 +75,7 @@ fn check_function_unused_bindings(
   if names.is_empty() {
     return
   }
-  let counts : Map[String, Int32] = Map::new()
+  let counts : Map[String, Int32] = Map([])
   let bailed = [false]
   for statement in children(body) {
     collect_name_counts(ctx, statement, names, counts, bailed)

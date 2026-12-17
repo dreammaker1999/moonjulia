@@ -3,6 +3,8 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#else
+#include <unistd.h>
 #endif
 #include <moonbit.h>
 
@@ -21,8 +23,12 @@ int32_t julia_toolchain_stdin_read(moonbit_bytes_t buffer, int32_t offset, int32
     return -1;
   }
   uint8_t *base = (uint8_t *)buffer;
-  size_t count = fread(base + offset, 1, (size_t)length, stdin);
-  if (count == 0 && ferror(stdin)) {
+#ifdef _WIN32
+  int count = _read(_fileno(stdin), base + offset, (unsigned int)length);
+#else
+  ssize_t count = read(fileno(stdin), base + offset, (size_t)length);
+#endif
+  if (count < 0) {
     return -1;
   }
   return (int32_t)count;

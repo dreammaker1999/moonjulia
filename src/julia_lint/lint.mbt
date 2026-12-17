@@ -34,7 +34,32 @@ pub fn lint_source(
   if @julia_syntax.any_error(diagnostics) {
     return { findings: [], parse_failed: true, parse_errors: diagnostics, }
   }
-  let enabled = enabled_rule_ids(settings)
+  {
+    findings: lint_tree(source, root, settings~),
+    parse_failed: false,
+    parse_errors: diagnostics,
+  }
+}
+
+///|
+/// Run rules over an already parsed and error-free expression CST. Language
+/// servers use this to avoid parsing the same document once for diagnostics
+/// and again for linting. Offsets and suppression scanning are unchanged.
+pub fn lint_tree(
+  source : String,
+  root : @julia_syntax.SyntaxNode,
+  settings~ : LintSettings = LintSettings::new(),
+) -> Array[Finding] {
+  lint_tree_with_rules(source, root, enabled_rule_ids(settings))
+}
+
+///|
+/// Internal entry point used by the rule dispatcher after selection.
+fn lint_tree_with_rules(
+  source : String,
+  root : @julia_syntax.SyntaxNode,
+  enabled : Array[String],
+) -> Array[Finding] {
   let ctx : LintCtx = {
     source: @julia_syntax.SourceBytes::new(source),
     enabled,
@@ -54,5 +79,5 @@ pub fn lint_source(
       0
     }
   })
-  { findings: ctx.findings, parse_failed: false, parse_errors: diagnostics, }
+  ctx.findings
 }

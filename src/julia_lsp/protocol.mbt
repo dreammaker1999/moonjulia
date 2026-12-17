@@ -17,11 +17,11 @@ pub fn split_header(buffer : Bytes) -> (Int32, Int32)? {
       let header = @utf8.decode_lossy(buffer[0:i])
       let mut length = -1
       for line in header.split("\r\n") {
-        if line.to_string().trim().has_prefix("Content-Length:") {
-          let value = line.to_string()
+        if line.to_owned().trim().has_prefix("Content-Length:") {
+          let value = line.to_owned()
           let colon = value.find(":").unwrap_or(0)
           length = @string.parse_int(
-            value.substring(start=colon + 1).trim().to_string(),
+            value[colon + 1:].to_owned().trim().to_owned(),
           ) catch {
             _ => -1
           }
@@ -49,7 +49,7 @@ fn json_number(value : Int32) -> @json.Json {
 
 ///|
 fn object(fields : Array[(String, @json.Json)]) -> @json.Json {
-  let map : Map[String, @json.Json] = {}
+  let map : Map[String, @json.Json] = Map([])
   for (key, value) in fields {
     map.set(key, value)
   }
@@ -87,10 +87,10 @@ fn response_error(
 }
 
 ///|
-fn notification(method : String, params : @json.Json) -> @json.Json {
+fn notification(kw_method : String, params : @json.Json) -> @json.Json {
   object([
     ("jsonrpc", json_string("2.0")),
-    ("method", json_string(method)),
+    ("method", json_string(kw_method)),
     ("params", params),
   ])
 }

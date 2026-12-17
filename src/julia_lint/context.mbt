@@ -124,7 +124,7 @@ fn first_child(node : @julia_syntax.SyntaxNode) -> @julia_syntax.SyntaxNode? {
 }
 
 ///|
-fn child_named(
+fn _child_named(
   node : @julia_syntax.SyntaxNode,
   kind : @julia_syntax.Kind,
 ) -> @julia_syntax.SyntaxNode? {
@@ -143,7 +143,7 @@ fn is_function_node(node : @julia_syntax.SyntaxNode) -> Bool {
 }
 
 ///|
-fn is_scope_node(node : @julia_syntax.SyntaxNode) -> Bool {
+fn _is_scope_node(node : @julia_syntax.SyntaxNode) -> Bool {
   let k = node.kind()
   k == @julia_syntax.k_function ||
   k == @julia_syntax.k_macrocall ||

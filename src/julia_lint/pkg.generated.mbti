@@ -15,6 +15,8 @@ pub fn is_known_rule(String) -> Bool
 
 pub fn lint_source(String, filename? : String, settings? : LintSettings) -> LintOutput
 
+pub fn lint_tree(String, @julia_syntax.SyntaxNode, settings? : LintSettings) -> Array[Finding]
+
 // Errors
 
 // Types and methods

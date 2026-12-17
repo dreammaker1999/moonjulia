@@ -8,7 +8,7 @@ pub fn format_source(source : String) -> String {
   let lines = normalized.split("\n").to_array()
   let mut out = ""
   for i, line in lines {
-    let trimmed = line.trim_end().to_string()
+    let trimmed = line.trim_end().to_owned()
     out += trimmed
     if i + 1 < lines.length() {
       out += "\n"
@@ -45,30 +45,134 @@ pub fn diagnostic_position(source : String, offset : Int32) -> (Int32, Int32) {
 }
 
 ///|
+fn Document::parsed(self : Document) -> ParsedDocument {
+  match self.cached_parse {
+    Some(parsed) => parsed
+    None => {
+      let stream = @julia_syntax.parse_all_stream(self.text)
+      @julia_syntax.validate_tokens(stream)
+      let initial = stream.diagnostics()
+      let root = if @julia_syntax.any_error(initial) {
+        None
+      } else {
+        let tree = @julia_syntax.build_expr_syntax_tree(stream)
+        if @julia_syntax.any_error(stream.diagnostics()) {
+          None
+        } else {
+          Some(tree)
+        }
+      }
+      let mut offset = 0
+      let whitespace_spans : Array[SourceRange] = []
+      for node in stream.output_nodes() {
+        if node.is_terminal() && node.kind() != @julia_syntax.k_tombstone {
+          let next = offset + node.byte_span
+          if node.kind() == @julia_syntax.k_whitespace ||
+            node.kind() == @julia_syntax.k_newline_ws {
+            let mut horizontal_start = offset
+            if node.kind() == @julia_syntax.k_newline_ws {
+              for i in offset..<next {
+                let b = stream.text_bytes().byte(i)
+                if b == 10 || b == 13 {
+                  horizontal_start = i + 1
+                }
+              }
+            }
+            // For newline-plus-indent tokens, only the horizontal suffix is
+            // editable by this fast path. Empty suffixes cover first input at
+            // the beginning of an otherwise unindented line.
+            whitespace_spans.push({ start: horizontal_start, end: next, })
+          }
+          offset = next
+        }
+      }
+      let parsed = {
+        root,
+        diagnostics: stream.diagnostics(),
+        whitespace_spans,
+      }
+      self.cached_parse = Some(parsed)
+      parsed
+    }
+  }
+}
+
+///|
+fn diagnostic_json_with_range(
+  map : SourceMap,
+  diagnostic : @json.Json,
+  span : SourceRange,
+) -> @json.Json {
+  let fields : Array[(String, @json.Json)] = []
+  match diagnostic {
+    @json.Json::Object(values) =>
+      for (key, value) in values {
+        if key == "range" {
+          fields.push(("range", range_json(map, span)))
+        } else {
+          fields.push((key, value))
+        }
+      }
+    _ => ()
+  }
+  object(fields)
+}
+
+///|
 fn publish_diagnostics(
   doc : Document,
   lint_enabled~ : Bool = true,
 ) -> @json.Json {
-  let map = source_map(doc.text)
-  let stream = @julia_syntax.parse_all_stream(doc.text)
-  @julia_syntax.validate_tokens(stream)
+  if doc.diagnostics_valid && doc.diagnostics_include_lint == lint_enabled {
+    return notification(
+      "textDocument/publishDiagnostics",
+      object([
+        ("uri", json_string(doc.uri)),
+        ("version", json_number(doc.version)),
+        ("diagnostics", @json.Json::array(doc.last_diagnostics)),
+      ]),
+    )
+  }
+  let map = doc.map
+  let parsed = doc.parsed()
+  doc.whitespace_spans = parsed.whitespace_spans
   let diagnostics : Array[@json.Json] = []
-  for diagnostic in stream.diagnostics() {
+  let spans : Array[SourceRange] = []
+  for diagnostic in parsed.diagnostics {
     let severity = if diagnostic.is_error() { 1 } else { 2 }
+    let span = {
+      start: diagnostic.first_byte(),
+      end: diagnostic.last_byte() + 1,
+    }
     diagnostics.push(
       parser_diagnostic_json(
         map,
-        diagnostic.first_byte(),
-        diagnostic.last_byte(),
+        span.start,
+        span.end,
         severity,
         diagnostic.message(),
         "julia-syntax",
       ),
     )
+    spans.push(span)
   }
-  if lint_enabled && !@julia_syntax.any_error(stream.diagnostics()) {
-    let output = @julia_lint.lint_source(doc.text, filename=doc.uri)
-    for finding in output.findings {
+  if lint_enabled {
+    // `didSave` and configuration changes frequently republish an unchanged
+    // document. Reuse parse and lint results; edits explicitly invalidate both.
+    let output_findings = match doc.cached_lint {
+      Some(findings) => findings
+      None =>
+        match parsed.root {
+          Some(root) => {
+            let findings = @julia_lint.lint_tree(doc.text, root)
+            doc.cached_lint = Some(findings)
+            findings
+          }
+          None => []
+        }
+    }
+    for finding in output_findings {
+      let span = { start: finding.start, end: finding.end, }
       let severity = match finding.severity {
         @julia_lint.Error => 1
         @julia_lint.Warning => 2
@@ -77,24 +181,26 @@ fn publish_diagnostics(
       }
       diagnostics.push(
         object([
-          (
-            "range",
-            range_json(map, { start: finding.start, end: finding.end, }),
-          ),
+          ("range", range_json(map, span)),
           ("severity", json_number(severity)),
           ("code", json_string(finding.rule)),
           ("source", json_string("julia-lint")),
           ("message", json_string(finding.message)),
         ]),
       )
+      spans.push(span)
     }
   }
+  doc.last_diagnostics = diagnostics
+  doc.diagnostic_spans = spans
+  doc.diagnostics_include_lint = lint_enabled
+  doc.diagnostics_valid = true
   notification(
     "textDocument/publishDiagnostics",
     object([
       ("uri", json_string(doc.uri)),
       ("version", json_number(doc.version)),
-      ("diagnostics", @json.Json::array(diagnostics)),
+      ("diagnostics", @json.Json::array(doc.last_diagnostics)),
     ]),
   )
 }
@@ -111,10 +217,7 @@ fn document_symbols(doc : Document) -> @json.Json {
     let trimmed = line.trim_start()
     for keyword in keywords {
       if trimmed.has_prefix(keyword + " ") {
-        let after = trimmed
-          .to_string()
-          .substring(start=keyword.length() + 1)
-          .trim_start()
+        let after = trimmed[keyword.length() + 1:].to_owned().trim_start()
         let mut name_end = 0
         let chars = after.to_array()
         while name_end < chars.length() {
@@ -131,7 +234,7 @@ fn document_symbols(doc : Document) -> @json.Json {
         }
         if name_end > 0 {
           let leading = line.length() - trimmed.length()
-          let name = after.to_string().substring(start=0, end=name_end)
+          let name = after.to_owned()[0:name_end].to_owned()
           let start = offset +
             leading +
             keyword.length() +
@@ -171,7 +274,11 @@ fn document_symbols(doc : Document) -> @json.Json {
 }
 
 ///|
-fn completion_items(doc : Document, offset : Int32) -> @json.Json {
+fn completion_items(
+  doc : Document,
+  offset : Int32,
+  workspace_names~ : Array[String] = [],
+) -> @json.Json {
   let prefix = match identifier_at(doc.text, offset) {
     Some(range) =>
       @utf8.decode_lossy(@utf8.encode(doc.text)[range.start:range.end])
@@ -186,16 +293,9 @@ fn completion_items(doc : Document, offset : Int32) -> @json.Json {
     "iterate", "map", "filter", "reduce", "foldl", "sum", "prod", "any", "all", "sort",
   ]
   let items : Array[@json.Json] = []
-  for name in names {
-    if prefix.is_empty() || name.has_prefix(prefix) {
-      let kind = if name == "function" ||
-        name == "macro" ||
-        name == "struct" ||
-        name == "module" {
-        14
-      } else {
-        3
-      }
+  let emit = fn(name : String, kind : Int32) {
+    if (prefix.is_empty() || name.has_prefix(prefix)) &&
+      !items.any(fn(item) { string_field(Some(item), "label") == Some(name) }) {
       items.push(
         object([
           ("label", json_string(name)),
@@ -204,6 +304,20 @@ fn completion_items(doc : Document, offset : Int32) -> @json.Json {
         ]),
       )
     }
+  }
+  for name in names {
+    let kind = if name == "function" ||
+      name == "macro" ||
+      name == "struct" ||
+      name == "module" {
+      14
+    } else {
+      3
+    }
+    emit(name, kind)
+  }
+  for name in workspace_names {
+    emit(name, 2)
   }
   @json.Json::array(items)
 }
@@ -282,18 +396,34 @@ fn references_in_document(
     Some(range) => range
     None => return @json.Json::array([])
   }
-  let bytes = @utf8.encode(doc.text)
-  let name = @utf8.decode_lossy(bytes[target.start:target.end])
-  let map = source_map(doc.text)
+  let name = @utf8.decode_lossy(doc.map.bytes[target.start:target.end])
+  references_named_in_document(
+    uri,
+    doc,
+    name,
+    target.start,
+    include_declaration,
+  )
+}
+
+///|
+fn references_named_in_document(
+  uri : String,
+  doc : Document,
+  name : String,
+  target_start : Int32,
+  include_declaration : Bool,
+) -> @json.Json {
+  let bytes = doc.map.bytes
   let locations : Array[@json.Json] = []
   let mut i = 0
   while i < bytes.length() {
-    match identifier_at(doc.text, i) {
+    match identifier_at_bytes(bytes, i) {
       Some(range) if range.start == i => {
         let candidate = @utf8.decode_lossy(bytes[range.start:range.end])
         if candidate == name &&
-          (include_declaration || range.start != target.start) {
-          locations.push(location_json(uri, map, range))
+          (include_declaration || range.start != target_start) {
+          locations.push(location_json(uri, doc.map, range))
         }
         i = range.end
       }

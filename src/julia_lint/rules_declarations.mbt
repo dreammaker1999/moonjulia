@@ -275,7 +275,7 @@ fn check_special_comparisons(
           code <= 6 &&
           (left_text == "missing" || right_text == "missing") {
           let other = if left_text == "missing" { rhs } else { lhs }
-          let other_text = node_text(ctx, other).trim().to_string()
+          let other_text = node_text(ctx, other).trim().to_owned()
           let fix : TextEdit? = if code == 1 || code == 2 {
             let replacement = if code == 1 {
               "ismissing(" + other_text + ")"

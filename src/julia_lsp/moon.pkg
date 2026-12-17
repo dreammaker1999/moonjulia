@@ -1,6 +1,5 @@
 import {
   "username/julia_syntax",
-  "username/julia_syntax/expr",
   "username/julia_syntax/julia_lint",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",

@@ -1,5 +1,8 @@
 ///|
-fn direct_child_text(ctx : LintCtx, node : @julia_syntax.SyntaxNode) -> String? {
+fn _direct_child_text(
+  ctx : LintCtx,
+  node : @julia_syntax.SyntaxNode,
+) -> String? {
   for child in children(node) {
     if child.is_leaf() {
       let text = node_text(ctx, child)

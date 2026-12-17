@@ -305,7 +305,7 @@ fn register_method_codeinfos(
     let name_tree = children[name_index]
     let raw_name = name_tree.value_option()
     let name = if raw_name.has_prefix(":") {
-      raw_name[1:].to_string()
+      raw_name[1:].to_owned()
     } else {
       raw_name
     }
@@ -407,6 +407,7 @@ fn main {
       args[i] == "compile-file" ||
       args[i] == "lsp" ||
       args[i] == "lint" ||
+      args[i] == "lint-json" ||
       args[i] == "fmt" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
@@ -414,6 +415,7 @@ fn main {
       args[i] == "bench-tokens" ||
       args[i] == "bench-green" ||
       args[i] == "bench-rawparse" ||
+      args[i] == "bench-lint" ||
       args[i] == "bench-encode" {
       command = args[i]
       command_index = i
@@ -436,12 +438,8 @@ fn main {
       let dash = v.find("-")
       match dash {
         Some(j) => {
-          let major = @string.parse_int(v.substring(start=0, end=j)) catch {
-            _ => 1
-          }
-          let minor = @string.parse_int(
-            v.substring(start=j + 1, end=v.length()),
-          ) catch {
+          let major = @string.parse_int(v[0:j].to_owned()) catch { _ => 1 }
+          let minor = @string.parse_int(v[j + 1:v.length()].to_owned()) catch {
             _ => 15
           }
           version = (major, minor)
@@ -451,7 +449,7 @@ fn main {
     }
   }
   let text = @fs.read_file_to_string(path) catch {
-    e => {
+    _e => {
       eprintln("failed to read input")
       return
     }
@@ -548,7 +546,7 @@ fn main {
         let version = match obj.get("version") {
           Some(@json.Json::Array(a)) if a.length() == 2 =>
             match (a[0], a[1]) {
-              (@json.Json::Number(ma), @json.Json::Number(mi)) =>
+              (@json.Json::Number(ma, ..), @json.Json::Number(mi, ..)) =>
                 (ma.to_int(), mi.to_int())
               _ => (1, 6)
             }
@@ -592,7 +590,7 @@ fn main {
         let version = match obj.get("version") {
           Some(@json.Json::Array(a)) if a.length() == 2 =>
             match (a[0], a[1]) {
-              (@json.Json::Number(ma), @json.Json::Number(mi)) =>
+              (@json.Json::Number(ma, ..), @json.Json::Number(mi, ..)) =>
                 (ma.to_int(), mi.to_int())
               _ => (1, 6)
             }
@@ -630,7 +628,7 @@ fn main {
           continue
         }
         if fields[0] != current_case_file {
-          current_case_file = fields[0].to_string()
+          current_case_file = fields[0].to_owned()
           // 官方黄金用例每个 `file` 都使用新的 TestMod；整文件录制只有
           // 一个跨所有文件共享的 TestMod（第 10 列存在），模块唯一编号
           // 在整批录制中持续递增，因此只在进程开始时清零。
@@ -654,7 +652,7 @@ fn main {
           1
         }
         let filename = if fields.length() > 9 {
-          fields[9].to_string().trim_end().to_owned()
+          fields[9].to_owned().trim_end().to_owned()
         } else {
           ""
         }
@@ -697,7 +695,7 @@ fn main {
               if !fields[10].trim().is_empty() {
                 for name in fields[10].split(",").to_array() {
                   argument_types.push(
-                    @julia_compiler.ir_type_from_name(name.trim().to_string()),
+                    @julia_compiler.ir_type_from_name(name.trim().to_owned()),
                   )
                 }
               }
@@ -756,7 +754,7 @@ fn main {
                 format_lowered_llvm(
                   lowered,
                   argument_types,
-                  fields[1].to_string(),
+                  fields[1].to_owned(),
                 )
               } else {
                 @julia_lowering.print_ir(
@@ -800,22 +798,68 @@ fn main {
       }
     }
     "lsp" => @julia_lsp.run_stdio_server(@julia_lsp.LanguageServer::new())
-    "lint" => {
-      let output = @julia_lint.lint_source(text, filename=path)
-      if output.parse_failed {
-        for diagnostic in output.parse_errors {
-          eprintln(
-            "\{diagnostic.first_byte()}:\{diagnostic.last_byte()} \{diagnostic.message()}",
+    "lint" | "lint-json" => {
+      let select : Array[String] = []
+      let extend_select : Array[String] = []
+      let ignore : Array[String] = []
+      for i in 0..<args.length() {
+        if (
+            args[i] == "--select" ||
+            args[i] == "--extend-select" ||
+            args[i] == "--ignore"
+          ) &&
+          i + 1 < args.length() {
+          for item in args[i + 1].split(",") {
+            let id = item.trim().to_owned()
+            if !id.is_empty() {
+              if args[i] == "--select" {
+                select.push(id)
+              } else if args[i] == "--extend-select" {
+                extend_select.push(id)
+              } else {
+                ignore.push(id)
+              }
+            }
+          }
+        }
+      }
+      let settings : @julia_lint.LintSettings = {
+        select,
+        extend_select,
+        ignore,
+      }
+      let output = @julia_lint.lint_source(text, filename=path, settings~)
+      if command == "lint-json" {
+        let mut findings_json = ""
+        for i in 0..<output.findings.length() {
+          let finding = output.findings[i]
+          if i > 0 {
+            findings_json += ","
+          }
+          findings_json += "{\"code\":\"\{finding.rule}\",\"severity\":\"\{finding.severity.as_str()}\",\"start\":\{finding.start},\"end\":\{finding.end},\"message\":\"\{json_escape_for_cli(finding.message)}\"}"
+        }
+        println(
+          "{\"findings\":[\{findings_json}],\"parse_failed\":\{if output.parse_failed { "true" } else { "false" }}}",
+        )
+      } else {
+        if output.parse_failed {
+          for diagnostic in output.parse_errors {
+            eprintln(
+              "\{diagnostic.first_byte()}:\{diagnostic.last_byte()} \{diagnostic.message()}",
+            )
+          }
+          @env.exit(1)
+        }
+        for finding in output.findings {
+          let severity = finding.severity.as_str()
+          let (line, column) = @julia_lsp.diagnostic_position(
+            text,
+            finding.start,
+          )
+          println(
+            "\{path}:\{line}:\{column}: \{severity} [\{finding.rule}] \{finding.message}",
           )
         }
-        @env.exit(1)
-      }
-      for finding in output.findings {
-        let severity = finding.severity.as_str()
-        let (line, column) = @julia_lsp.diagnostic_position(text, finding.start)
-        println(
-          "\{path}:\{line}:\{column}: \{severity} [\{finding.rule}] \{finding.message}",
-        )
       }
       if !output.findings.is_empty() {
         @env.exit(1)
@@ -874,6 +918,7 @@ fn main {
     | "bench-tokens"
     | "bench-green"
     | "bench-rawparse"
+    | "bench-lint"
     | "bench-encode" => {
       // `bench [iterations] <file>`: the file is the last argument unless it
       // is a bare iteration count.
@@ -909,6 +954,19 @@ fn main {
           let ps = @jl.ParseState::new(stream)
           @jl.parse_toplevel(ps)
           stream.output_nodes().length()
+        } else if command == "bench-lint" {
+          let ids : Array[String] = []
+          for arg in args {
+            if arg.has_prefix("--rule=") {
+              ids.push(arg[7:].to_owned())
+            }
+          }
+          let settings = if ids.is_empty() {
+            @julia_lint.LintSettings::new()
+          } else {
+            { select: ids, extend_select: [], ignore: [], }
+          }
+          @julia_lint.lint_source(bench_text, settings~).findings.length()
         } else {
           let stream = @jl.parse_all_stream(bench_text)
           if command == "bench-green" {
@@ -925,7 +983,7 @@ fn main {
         checksum += bench_once()
       }
       let elapsed_ms = (@env.now() - start).to_double()
-      let bytes = bench_text.length()
+      let bytes = @jl.SourceBytes::new(bench_text).length()
       println(
         "iterations=\{iterations} bytes=\{bytes} total_ms=\{elapsed_ms.to_string()} checksum=\{checksum}",
       )

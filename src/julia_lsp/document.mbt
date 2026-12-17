@@ -1,17 +1,196 @@
 ///|
 struct Document {
   uri : String
-  text : String
-  version : Int32
+  mut text : String
+  mut version : Int32
+  mut map : SourceMap
+  mut cached_parse : ParsedDocument?
+  mut cached_lint : Array[@julia_lint.Finding]?
+  mut diagnostics_valid : Bool
+  mut diagnostics_include_lint : Bool
+  mut last_diagnostics : Array[@json.Json]
+  mut diagnostic_spans : Array[SourceRange]
+  mut whitespace_spans : Array[SourceRange]
 }
 
 ///|
-struct SourceMap {
+priv struct ParsedDocument {
+  root : @julia_syntax.SyntaxNode?
+  diagnostics : Array[@julia_syntax.Diagnostic]
+  whitespace_spans : Array[SourceRange]
+}
+
+///|
+fn make_document(uri : String, text : String, version : Int32) -> Document {
+  {
+    uri,
+    text,
+    version,
+    map: source_map(text),
+    cached_parse: None,
+    cached_lint: None,
+    diagnostics_valid: false,
+    diagnostics_include_lint: true,
+    last_diagnostics: [],
+    diagnostic_spans: [],
+    whitespace_spans: [],
+  }
+}
+
+///|
+fn Document::replace(
+  self : Document,
+  start : Int32,
+  end : Int32,
+  replacement : String,
+  version : Int32,
+) -> Unit {
+  let old_len = self.map.bytes.length()
+  let start = Int32::max(0, Int32::min(start, old_len))
+  let end = Int32::max(start, Int32::min(end, old_len))
+  let replacement_bytes = @utf8.encode(replacement)
+  let delta = replacement_bytes.length() - (end - start)
+  let shifted = self.shifted_diagnostic_spans(start, end, replacement_bytes)
+  self.map = self.map.patch(start, end, replacement)
+  self.text = self.map.text
+  self.version = version
+  self.cached_parse = None
+  self.cached_lint = None
+  match shifted {
+    Some((spans, whitespace_index)) => {
+      for i in 0..<self.last_diagnostics.length() {
+        self.last_diagnostics[i] = diagnostic_json_with_range(
+          self.map,
+          self.last_diagnostics[i],
+          spans[i],
+        )
+      }
+      self.diagnostic_spans = spans
+      self.whitespace_spans = shift_whitespace_spans(
+        self.whitespace_spans,
+        start,
+        end,
+        delta,
+        whitespace_index,
+      )
+    }
+    None => {
+      self.diagnostics_valid = false
+      self.diagnostic_spans = []
+    }
+  }
+}
+
+///|
+/// Whitespace-only edits can preserve every diagnostic only when they stay
+/// inside one existing ASCII horizontal-whitespace token and do not delete the
+/// whole separator. Diagnostic ranges touching the edited interval are
+/// rejected rather than assigned an ambiguous boundary affinity.
+fn Document::shifted_diagnostic_spans(
+  self : Document,
+  start : Int32,
+  end : Int32,
+  replacement_bytes : Bytes,
+) -> (Array[SourceRange], Int32)? {
+  if !self.diagnostics_valid {
+    return None
+  }
+  let replacement_len = replacement_bytes.length()
+  for i in 0..<replacement_len {
+    let b = replacement_bytes[i].to_int()
+    if b != 32 && b != 9 {
+      return None
+    }
+  }
+  let mut whitespace_index = -1
+  for index, span in self.whitespace_spans {
+    let insertion_at_end = start == end && start == span.end
+    if start >= span.start &&
+      end <= span.end &&
+      (start < span.end || insertion_at_end) {
+      let mut ascii_space = true
+      for i in span.start..<span.end {
+        let b = self.map.bytes[i].to_int()
+        if b != 32 && b != 9 {
+          ascii_space = false
+        }
+      }
+      if ascii_space && span.end - (end - start) + replacement_len > span.start {
+        whitespace_index = index
+      }
+      break
+    }
+  }
+  if whitespace_index < 0 {
+    return None
+  }
+  let delta = replacement_len - (end - start)
+  let shifted : Array[SourceRange] = []
+  for span in self.diagnostic_spans {
+    if span.end < start || (span.end == start && span.start < start) {
+      shifted.push(span)
+    } else if span.start > end ||
+      (span.start == end && span.end > span.start && end > start) {
+      shifted.push({ start: span.start + delta, end: span.end + delta, })
+    } else if span.start >= end && span.end <= start && end == start {
+      // A zero-width diagnostic at the insertion point has no reliable side.
+      return None
+    } else {
+      return None
+    }
+  }
+  Some((shifted, whitespace_index))
+}
+
+///|
+fn shift_whitespace_spans(
+  spans : Array[SourceRange],
+  start : Int32,
+  end : Int32,
+  delta : Int32,
+  edited_index : Int32,
+) -> Array[SourceRange] {
+  let mut index = 0
+  spans.map(fn(span) {
+    let current = index
+    index += 1
+    if current == edited_index {
+      { start: span.start, end: span.end + delta, }
+    } else if span.end <= start {
+      span
+    } else if span.start >= end {
+      { start: span.start + delta, end: span.end + delta, }
+    } else {
+      span
+    }
+  })
+}
+
+///|
+fn Document::replace_all(
+  self : Document,
+  text : String,
+  version : Int32,
+) -> Unit {
+  self.text = text
+  self.version = version
+  self.map = source_map(text)
+  self.cached_parse = None
+  self.cached_lint = None
+  self.diagnostics_valid = false
+  self.diagnostic_spans = []
+  self.whitespace_spans = []
+}
+
+///|
+priv struct SourceMap {
   text : String
+  bytes : Bytes
   line_starts : Array[Int32]
 }
 
 ///|
+#derive(Eq, Debug)
 struct TextPosition {
   line : Int32
   character : Int32
@@ -34,22 +213,77 @@ fn source_map(text : String) -> SourceMap {
     }
     i += 1
   }
-  { text, line_starts: starts, }
+  { text, bytes, line_starts: starts, }
+}
+
+///|
+/// 移植 fatou `LineStarts::patch`：仅删除/替换编辑区间内的行起点，
+/// 并平移区间后的行号偏移，避免每次击键重新扫描整个文件。
+fn SourceMap::patch(
+  self : SourceMap,
+  start : Int32,
+  end : Int32,
+  replacement : String,
+) -> SourceMap {
+  let old_len = self.bytes.length()
+  let start = Int32::max(0, Int32::min(start, old_len))
+  let end = Int32::max(start, Int32::min(end, old_len))
+  // first/last 是第一个严格大于编辑端点的行起点。二分查找使击键路径
+  // 不必从文件头扫描所有行。
+  let first = upper_bound_starts(self.line_starts, start, 0)
+  let last = upper_bound_starts(self.line_starts, end, first)
+  let replacement_bytes = @utf8.encode(replacement)
+  let delta = replacement_bytes.length() - (end - start)
+  let starts : Array[Int32] = []
+  for i in 0..<first {
+    starts.push(self.line_starts[i])
+  }
+  for i in 0..<replacement_bytes.length() {
+    if replacement_bytes[i] == 10 {
+      starts.push(start + i + 1)
+    }
+  }
+  for i in last..<self.line_starts.length() {
+    starts.push(self.line_starts[i] + delta)
+  }
+  let bytes = self.bytes[0:start].to_owned() +
+    replacement_bytes +
+    self.bytes[end:old_len].to_owned()
+  { text: @utf8.decode_lossy(bytes), bytes, line_starts: starts, }
+}
+
+///|
+fn upper_bound_starts(
+  starts : Array[Int32],
+  value : Int32,
+  minimum : Int32,
+) -> Int32 {
+  let mut low = minimum
+  let mut high = starts.length()
+  while low < high {
+    let middle = low + (high - low) / 2
+    if starts[middle] <= value {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+  low
 }
 
 ///|
 /// LSP character 是 UTF-16 code unit；解析器 offset 是 UTF-8 byte。
 fn SourceMap::offset(self : SourceMap, position : TextPosition) -> Int32 {
   if position.line < 0 || position.line >= self.line_starts.length() {
-    return self.text.length()
+    return self.bytes.length()
   }
   let line_start = self.line_starts[position.line]
   let mut line_end = if position.line + 1 < self.line_starts.length() {
     self.line_starts[position.line + 1] - 1
   } else {
-    @utf8.encode(self.text).length()
+    self.bytes.length()
   }
-  let bytes = @utf8.encode(self.text)
+  let bytes = self.bytes
   if line_end > line_start && bytes[line_end - 1] == 13 {
     line_end -= 1
   }
@@ -58,27 +292,21 @@ fn SourceMap::offset(self : SourceMap, position : TextPosition) -> Int32 {
   while offset < line_end && utf16 < position.character {
     let width = utf8_char_width(bytes[offset])
     let units = if width == 4 { 2 } else { 1 }
-    if utf16 + units > position.character {
-      break
-    }
     offset += width
     utf16 += units
+    // 落在代理对中间时，与 fatou 一样前进到该码点结束。
+    if utf16 >= position.character {
+      break
+    }
   }
   offset
 }
 
 ///|
 fn SourceMap::position(self : SourceMap, offset : Int32) -> TextPosition {
-  let bytes = @utf8.encode(self.text)
+  let bytes = self.bytes
   let clamped = Int32::max(0, Int32::min(offset, bytes.length()))
-  let mut line = 0
-  for i, start in self.line_starts {
-    if start <= clamped {
-      line = i
-    } else {
-      break
-    }
-  }
+  let line = upper_bound_starts(self.line_starts, clamped, 0) - 1
   let line_start = self.line_starts[line]
   let mut current = line_start
   let mut character = 0
@@ -132,7 +360,11 @@ fn location_json(
 
 ///|
 fn identifier_at(text : String, offset : Int32) -> SourceRange? {
-  let bytes = @utf8.encode(text)
+  identifier_at_bytes(@utf8.encode(text), offset)
+}
+
+///|
+fn identifier_at_bytes(bytes : Bytes, offset : Int32) -> SourceRange? {
   if offset < 0 || offset > bytes.length() {
     return None
   }
@@ -162,7 +394,7 @@ fn identifier_at(text : String, offset : Int32) -> SourceRange? {
 }
 
 ///|
-fn replace_range(
+fn _replace_range(
   text : String,
   range : SourceRange,
   replacement : String,

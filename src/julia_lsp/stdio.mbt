@@ -21,7 +21,7 @@ pub fn run_stdio_server(server : LanguageServer) -> Unit {
       continue
     }
     let body = @utf8.decode_lossy(pending[body_start:body_start + length])
-    pending = pending[body_start + length:pending.length()].to_bytes()
+    pending = pending[body_start + length:pending.length()].to_owned()
     let parsed = Some(@json.parse(body)) catch { _ => None }
     let message = match parsed {
       Some(message) => message

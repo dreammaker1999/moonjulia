@@ -80,21 +80,21 @@ fn parse_rule_ids(
     let b = source.byte(i)
     if b == 58 && !finished_ids {
       if token_start >= 0 {
-        let id = source.slice(token_start, i).trim().to_string()
+        let id = source.slice(token_start, i).trim().to_owned()
         if !id.is_empty() {
           ids.push(id)
         }
         token_start = -1
       }
       finished_ids = true
-      let reason = source.slice(i + 1, end).trim().to_string()
+      let reason = source.slice(i + 1, end).trim().to_owned()
       has_reason = !reason.is_empty()
       break
     }
     if !finished_ids &&
       (b == 44 || b == 61 || b == 32 || b == 9 || b == 13 || b == 10) {
       if token_start >= 0 {
-        let id = source.slice(token_start, i).trim().to_string()
+        let id = source.slice(token_start, i).trim().to_owned()
         if !id.is_empty() {
           ids.push(id)
         }
@@ -114,7 +114,7 @@ fn parse_rule_ids(
     i = i + 1
   }
   if token_start >= 0 && !finished_ids {
-    let id = source.slice(token_start, end).trim().to_string()
+    let id = source.slice(token_start, end).trim().to_owned()
     if !id.is_empty() {
       ids.push(id)
     }
