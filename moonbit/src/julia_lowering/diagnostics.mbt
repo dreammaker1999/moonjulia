@@ -1261,7 +1261,9 @@ fn validate_syntax_forms(
           diagnostics, "syntax: this syntax is only allowed at top level", scope,
           "toplevel_box", "",
         )
-      } else if parent_head != "toplevel" {
+      } else if parent_head != "toplevel" && !parent_head.is_empty() {
+        // 空父节点表示当前表达式本身就是待降级的顶层语句；
+        // 只有真正嵌套在 `begin`/`let`/函数等内部才拒绝 `module`。
         push_syntax_diag(
           diagnostics,
           "syntax: `module` is only allowed at top level",

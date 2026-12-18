@@ -95,3 +95,33 @@ test "JuliaLowering def-use proves destructured locals defined" {
   assert_true(ir.contains("/def(single_assign)"))
   assert_true(!ir.contains("(newvar slot"))
 }
+
+///|
+test "JuliaLowering top-level module is accepted" {
+  let source = "module M\nx = 1\nend"
+  let value = @julia_lowering.last_statement(
+    @julia_lowering.parse_source_value(source).unwrap(),
+  )
+  assert_eq(@julia_lowering.validate_lowering(value).length(), 0)
+  assert_eq(
+    @julia_lowering.print_ir(
+      @julia_lowering.lower_expr_with_source(value, source),
+    ),
+    "1   (call JuliaLowering.at_eval_hook TestMod (syntaxinert (toplevel (module true M (block (= x 1))))))\n" +
+    "2   latestworld\n" +
+    "3   (return %₁)",
+  )
+}
+
+///|
+test "JuliaLowering nested module is still rejected" {
+  let value = @julia_lowering.last_statement(
+    @julia_lowering.parse_source_value("begin\nmodule M\nend\nend").unwrap(),
+  )
+  let diagnostics = @julia_lowering.validate_lowering(value)
+  assert_true(
+    diagnostics.any(fn(diagnostic) {
+      diagnostic.message().contains("`module` is only allowed at top level")
+    }),
+  )
+}
