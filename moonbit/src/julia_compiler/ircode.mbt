@@ -24,7 +24,7 @@ pub fn IRCode::arg_count(self : IRCode) -> Int32 {
 
 ///|
 pub fn slot_to_ssa_supported(ci : CodeInfo, cfg : CFG) -> Bool {
-  if cfg.blocks.is_empty() || ci.nargs < 1 {
+  if cfg.blocks.is_empty() {
     return false
   }
   if ci.code.any(fn(statement) { statement is IRStatement::Enter(..) }) {
@@ -59,7 +59,7 @@ pub fn convert_slot_to_ssa_with_inference(
   cfg : CFG,
   inference : InferenceResult?,
 ) -> IRCode? {
-  if cfg.blocks.is_empty() || ci.nargs < 1 {
+  if cfg.blocks.is_empty() {
     return None
   }
   let has_exception = ci.code.any(fn(statement) {

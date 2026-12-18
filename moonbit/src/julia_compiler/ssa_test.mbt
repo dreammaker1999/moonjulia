@@ -108,6 +108,23 @@ test "slot2ssa promotes arguments and straight-line locals" {
 }
 
 ///|
+test "slot2ssa supports top-level thunk with no arguments" {
+  let source = "x = [10, 20, 30]"
+  let statement = @julia_lowering.last_statement(
+    @julia_lowering.parse_source_value(source).unwrap(),
+  )
+  let linear = @julia_lowering.lower_expr(statement)
+  let ci = @julia_compiler.code_info_from_linear(linear)
+  assert_eq(ci.nargs(), 0)
+  let ir = @julia_compiler.convert_slot_to_ssa(
+    ci,
+    @julia_compiler.compute_cfg(ci),
+  ).unwrap()
+  assert_eq(ir.arg_count(), 0)
+  assert_true(ir.statements.length() >= 2)
+}
+
+///|
 test "slot2ssa places phi nodes in new nodes at acyclic joins" {
   let ci = @julia_compiler.CodeInfo::new("Main")
   ci.slotnames = ["#self#", "x", "z"]
