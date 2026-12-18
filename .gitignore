@@ -1,0 +1,34 @@
+/Manifest.toml
+/Manifest-v*.toml
+/docs/Manifest.toml
+/tools/pkgs
+/tools/pkg_tars
+/tools/logs.txt
+/docs/build
+*.cov
+/.vscode/settings.json
+
+# MoonBit build artifacts and dependencies
+/moonbit/_build/
+/moonbit/target/
+/moonbit/.mooncakes/
+/moonbit/.moonagent/
+
+# VS Code extension build artifacts and dependencies
+/moonbit/editors/vscode/node_modules/
+/moonbit/editors/vscode/out/
+/moonbit/editors/vscode/dist/
+/moonbit/editors/vscode/bin/
+/moonbit/editors/vscode/.vscode-test/
+/moonbit/editors/vscode/*.vsix
+
+# Local caches and tool state
+/.julia-syntax/
+/.workbuddy/
+/.trae/
+/.screenshots/
+
+# OS / editor / log noise
+.DS_Store
+Thumbs.db
+*.log
