@@ -1196,6 +1196,22 @@ pub struct RecordedParserCase {
   version : (Int32, Int32)?
 }
 
+pub struct RedTreeCursor {
+  green : GreenTreeCursor
+}
+pub fn RedTreeCursor::at(Array[RawGreenNode], Int32, Int32) -> Self
+pub fn RedTreeCursor::byte_end(Self) -> Int32
+pub fn RedTreeCursor::byte_start(Self) -> Int32
+pub fn RedTreeCursor::children(Self) -> Array[Self]
+pub fn RedTreeCursor::flags(Self) -> Int32
+pub fn RedTreeCursor::green(Self) -> GreenTreeCursor
+pub fn RedTreeCursor::head(Self) -> SyntaxHead
+pub fn RedTreeCursor::is_leaf(Self) -> Bool
+pub fn RedTreeCursor::kind(Self) -> Kind
+pub fn RedTreeCursor::new(ParseStream) -> Self
+pub fn RedTreeCursor::numchildren(Self) -> Int32
+pub fn RedTreeCursor::span(Self) -> Int32
+
 pub(all) struct SourceBytes {
   bytes : Bytes
 }

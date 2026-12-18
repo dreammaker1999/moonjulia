@@ -103,6 +103,79 @@ pub fn GreenTreeCursor::children(
 }
 
 ///|
+/// Cursor over the same flat green nodes as `GreenTreeCursor`, kept in the
+/// "red" view: every cursor carries the absolute byte range of the node in the
+/// original source, so callers do not need to thread offsets themselves.
+pub struct RedTreeCursor {
+  green : GreenTreeCursor
+}
+
+///|
+pub fn RedTreeCursor::new(stream : ParseStream) -> RedTreeCursor {
+  { green: GreenTreeCursor::new(stream), }
+}
+
+///|
+pub fn RedTreeCursor::at(
+  nodes : Array[RawGreenNode],
+  index : Int32,
+  start : Int32,
+) -> RedTreeCursor {
+  { green: GreenTreeCursor::at(nodes, index, start), }
+}
+
+///|
+pub fn RedTreeCursor::green(self : RedTreeCursor) -> GreenTreeCursor {
+  self.green
+}
+
+///|
+pub fn RedTreeCursor::head(self : RedTreeCursor) -> SyntaxHead {
+  self.green.head()
+}
+
+///|
+pub fn RedTreeCursor::kind(self : RedTreeCursor) -> Kind {
+  self.green.kind()
+}
+
+///|
+pub fn RedTreeCursor::flags(self : RedTreeCursor) -> Int32 {
+  self.green.flags()
+}
+
+///|
+pub fn RedTreeCursor::span(self : RedTreeCursor) -> Int32 {
+  self.green.span()
+}
+
+///|
+pub fn RedTreeCursor::byte_start(self : RedTreeCursor) -> Int32 {
+  self.green.byte_start()
+}
+
+///|
+pub fn RedTreeCursor::byte_end(self : RedTreeCursor) -> Int32 {
+  self.green.byte_end()
+}
+
+///|
+pub fn RedTreeCursor::is_leaf(self : RedTreeCursor) -> Bool {
+  self.green.is_leaf()
+}
+
+///|
+pub fn RedTreeCursor::numchildren(self : RedTreeCursor) -> Int32 {
+  self.green.numchildren()
+}
+
+///|
+/// Return red cursors for direct children, in source order.
+pub fn RedTreeCursor::children(self : RedTreeCursor) -> Array[RedTreeCursor] {
+  self.green.children().map(fn(child) { { green: child, } })
+}
+
+///|
 #derive(Eq, Debug)
 pub struct GreenNode {
   head : SyntaxHead
