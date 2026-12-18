@@ -51,3 +51,27 @@ test "julia_test: scale 100 asserts" {
   assert_eq(r.passed, 100)
   assert_eq(r.failed, 0)
 }
+
+///|
+test "julia_test: unsupported array comparison fails" {
+  let r = run_source("@test [1, 2] == [3, 4]\n")
+  assert_eq(r.passed, 0)
+  assert_eq(r.failed, 1)
+  assert_true(r.failures[0].contains("unsupported syntax"))
+}
+
+///|
+test "julia_test: unknown function fails" {
+  let r = run_source("@test missing_fn(1) == 1\n")
+  assert_eq(r.passed, 0)
+  assert_eq(r.failed, 1)
+  assert_true(r.failures[0].contains("unknown function"))
+}
+
+///|
+test "julia_test: unsupported mixed-type ordering fails" {
+  let r = run_source("@test \"a\" >= 1\n")
+  assert_eq(r.passed, 0)
+  assert_eq(r.failed, 1)
+  assert_true(r.failures[0].contains("unsupported operation"))
+}

@@ -164,10 +164,21 @@ fn Interp::eval_atom(self : Interp, n : @jl.SyntaxNode) -> RVal? {
     let name = node_text(n)
     match self.env.get(name) {
       Some(v) => return Some(v)
-      None => return Some(RBuiltin(name))
+      None => if is_known_builtin(name) { return Some(RBuiltin(name)) }
     }
   }
   None
+}
+
+///|
+/// 解释器实际实现的内置函数白名单。未在此列出的名字一律视为未知，
+/// 不再回退成返回 `nothing` 的“万能调用”。
+fn is_known_builtin(name : String) -> Bool {
+  name == "println" ||
+  name == "print" ||
+  name == "length" ||
+  name == "abs" ||
+  name == "sum"
 }
 
 ///|
@@ -233,19 +244,29 @@ fn binary(op : String, a : RVal, b : RVal) -> RVal? {
     if op == "!=" {
       return Some(RBool(!eq))
     }
-    let x = num_of(a)
-    let y = num_of(b)
-    if op == "<" {
-      return Some(RBool(x < y))
+    let numbers = match (a, b) {
+      (RInt(x), RInt(y)) => Some((x.to_double(), y.to_double()))
+      (RFloat(x), RFloat(y)) => Some((x, y))
+      (RInt(x), RFloat(y)) => Some((x.to_double(), y))
+      (RFloat(x), RInt(y)) => Some((x, y.to_double()))
+      _ => None
     }
-    if op == "<=" {
-      return Some(RBool(x <= y))
-    }
-    if op == ">" {
-      return Some(RBool(x > y))
-    }
-    if op == ">=" {
-      return Some(RBool(x >= y))
+    match numbers {
+      Some((x, y)) => {
+        if op == "<" {
+          return Some(RBool(x < y))
+        }
+        if op == "<=" {
+          return Some(RBool(x <= y))
+        }
+        if op == ">" {
+          return Some(RBool(x > y))
+        }
+        if op == ">=" {
+          return Some(RBool(x >= y))
+        }
+      }
+      None => return None
     }
   }
   if op == ":" {
@@ -262,26 +283,26 @@ fn Interp::call_builtin(
   _self : Interp,
   name : String,
   args : Array[RVal],
-) -> RVal {
+) -> Result[RVal, String] {
   if name == "println" || name == "print" {
     let parts = args.map(fn(v) { v.to_string() })
     println(parts.join(" "))
-    return RNothing
+    return Ok(RNothing)
   }
   if name == "length" && args.length() >= 1 {
     match args[0] {
-      RStr(s) => return RInt(s.length().to_int64())
+      RStr(s) => return Ok(RInt(s.length().to_int64()))
       RRange(a, b) => {
         let n = b - a + 1L
-        return RInt(if n > 0L { n } else { 0L })
+        return Ok(RInt(if n > 0L { n } else { 0L }))
       }
       _ => ()
     }
   }
   if name == "abs" && args.length() >= 1 {
     match args[0] {
-      RInt(v) => return RInt(v.abs())
-      RFloat(v) => return RFloat(v.abs())
+      RInt(v) => return Ok(RInt(v.abs()))
+      RFloat(v) => return Ok(RFloat(v.abs()))
       _ => ()
     }
   }
@@ -294,12 +315,12 @@ fn Interp::call_builtin(
           s += i
           i += 1L
         }
-        return RInt(s)
+        return Ok(RInt(s))
       }
       _ => ()
     }
   }
-  RNothing
+  Err("unsupported call to builtin \{name}")
 }
 
 ///|
@@ -384,8 +405,17 @@ pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
         }
         return res
       }
-      Some(RBuiltin(bn)) => return Ok(self.call_builtin(bn, args))
-      _ => return Ok(self.call_builtin(op, args))
+      Some(RBuiltin(bn)) => return self.call_builtin(bn, args)
+      Some(_) => return Err("not callable: " + op)
+      None => {
+        if is_known_builtin(op) {
+          return self.call_builtin(op, args)
+        }
+        if infix {
+          return Err("unsupported operation: " + op)
+        }
+        return Err("unknown function: " + op)
+      }
     }
   }
 
@@ -420,19 +450,23 @@ pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
             let mut i = a
             while i <= b {
               self.env.set(vname, RInt(i))
-              ignore(self.eval(body))
+              match self.eval(body) {
+                Ok(_) => ()
+                Err(e) => return Err(e)
+              }
               i += 1L
             }
             return Ok(RNothing)
           }
-          _ => ()
+          Ok(_) => return Err("unsupported for-loop iterator")
+          Err(e) => return Err(e)
         }
       }
     }
-    return Ok(RNothing)
+    return Err("unsupported for-loop syntax")
   }
 
-  Ok(RNothing)
+  Err("unsupported syntax: " + k.name())
 }
 
 ///|
