@@ -4,3 +4,10 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
+
+import {
+  "username/julia_syntax/expr",
+  "moonbitlang/x/fs",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+} for "test"
