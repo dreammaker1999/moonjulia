@@ -406,6 +406,7 @@ fn main {
       args[i] == "llvm-ir" ||
       args[i] == "compile-file" ||
       args[i] == "lsp" ||
+      args[i] == "test" ||
       args[i] == "lint" ||
       args[i] == "lint-json" ||
       args[i] == "lint-fast" ||
@@ -468,6 +469,20 @@ fn main {
     }
   }
   match command {
+    "test" => {
+      // MoonBit 原生测试执行器：直接解释 Julia 测试子集，绕过 Julia JIT。
+      let start = @env.now()
+      let result = @jtest.run_source(text)
+      let elapsed = (@env.now() - start).to_double()
+      for f in result.failures {
+        eprintln(f)
+      }
+      if result.failed > 0 {
+        println("FAILED: \{result.failed} passed: \{result.passed}  (\{elapsed} ms)")
+      } else {
+        println("PASSED: \{result.passed}  (\{elapsed} ms)")
+      }
+    }
     "parse" => {
       let stream = @jl.ParseStream::new(text, version~)
       ignore(@jl.parse_bang(stream, rule="all"))
