@@ -125,3 +125,33 @@ test "JuliaLowering nested module is still rejected" {
     }),
   )
 }
+
+///|
+test "JuliaLowering unsupported macro is reported instead of serialized" {
+  let source = "Base.@kwdef struct A\n  x::Int\nend"
+  let value = @julia_lowering.last_statement(
+    @julia_lowering.parse_source_value(source).unwrap(),
+  )
+  let lowered = @julia_lowering.lower_expr_with_source_info(
+    value,
+    source,
+    filename="t.jl",
+  )
+  assert_true(!lowered.errors().is_empty())
+  let message = lowered.errors()[0]
+  assert_true(message.contains("unsupported lowering form `macrocall`"))
+  assert_true(message.contains("t.jl:1"))
+  assert_true(message.contains("kwdef"))
+  assert_true(!@julia_lowering.print_ir(lowered).contains(":macrocall"))
+}
+
+///|
+test "JuliaLowering supported macro still lowers" {
+  let source = "@assert 1 + 1 == 2"
+  let value = @julia_lowering.last_statement(
+    @julia_lowering.parse_source_value(source).unwrap(),
+  )
+  let lowered = @julia_lowering.lower_expr_with_source(value, source)
+  assert_eq(lowered.errors().length(), 0)
+  assert_true(!@julia_lowering.print_ir(lowered).is_empty())
+}

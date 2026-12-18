@@ -1221,6 +1221,7 @@ fn compile_single_method(
   child_ctx.source_first_line = ctx.source_first_line
   child_ctx.source_filename = ctx.source_filename
   child_ctx.flisp_compat = ctx.flisp_compat
+  child_ctx.errors = ctx.errors
   child_ctx.function_name = name
   child_ctx.in_function_method = true
   child_ctx.is_keyword_method_body = is_keyword_body

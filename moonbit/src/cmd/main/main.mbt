@@ -251,6 +251,9 @@ fn compile_source_file_llvm(
         filename~,
         flisp_compat=false,
       )
+      if !lowered.errors().is_empty() {
+        return Err(lowered.errors()[0])
+      }
       let children = collect_codeinfo_irs(lowered)
       if children.is_empty() {
         return Err(
@@ -732,7 +735,9 @@ fn main {
                 filename~,
                 flisp_compat=fields.length() > 9,
               )
-              if command == "codeinfo-ir" {
+              if !lowered.errors().is_empty() {
+                "LOWER_ERROR: " + lowered.errors().join("\n")
+              } else if command == "codeinfo-ir" {
                 current_case_index += 1
                 let case_label = "\{current_case_file}#\{fields[1]}@\{current_case_index}"
                 format_lowered_codeinfo(

@@ -83,8 +83,10 @@ pub(all) struct LinearIR {
   mut binding_slot_mapping : Map[Int32, Int32]
   mut isva : Bool
   mut module_name : String
+  mut errors : Array[String]
 }
 pub fn LinearIR::binding_slot_mapping(Self) -> Map[Int32, Int32]
+pub fn LinearIR::errors(Self) -> Array[String]
 pub fn LinearIR::is_vararg(Self) -> Bool
 pub fn LinearIR::module_name(Self) -> String
 pub fn LinearIR::new() -> Self
@@ -164,6 +166,7 @@ pub struct LoweringContext {
   source_line_offset : Int32
   mut source_first_line : Int32
   mut source_filename : String
+  mut errors : Array[String]
   mut flisp_compat : Bool
   mut index_array : SyntaxTree?
   mut index_position : Int32

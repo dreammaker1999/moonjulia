@@ -287,6 +287,7 @@ pub(all) struct LinearIR {
   mut binding_slot_mapping : Map[Int32, Int32]
   mut isva : Bool
   mut module_name : String
+  mut errors : Array[String]
 }
 
 ///|
@@ -303,6 +304,7 @@ pub fn LinearIR::new() -> LinearIR {
     binding_slot_mapping: Map([]),
     isva: false,
     module_name: "TestMod",
+    errors: [],
   }
 }
 
@@ -335,4 +337,10 @@ pub fn LinearIR::is_vararg(self : LinearIR) -> Bool {
 ///|
 pub fn LinearIR::module_name(self : LinearIR) -> String {
   self.module_name
+}
+
+///|
+/// 降级过程中记录的错误；空数组表示所有节点都已识别。
+pub fn LinearIR::errors(self : LinearIR) -> Array[String] {
+  self.errors
 }

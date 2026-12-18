@@ -115,7 +115,11 @@ fn corpus_lower_case(
           filename="",
           flisp_compat=false,
         )
-        @julia_lowering.print_ir(lowered, method_filter~)
+        if !lowered.errors().is_empty() {
+          "LOWER_ERROR: " + lowered.errors().join("; ")
+        } else {
+          @julia_lowering.print_ir(lowered, method_filter~)
+        }
       } else {
         @julia_lowering.render_lowering_diagnostic(
           diags[0],

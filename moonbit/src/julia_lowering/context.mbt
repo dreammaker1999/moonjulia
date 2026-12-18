@@ -101,6 +101,8 @@ pub struct LoweringContext {
   // 当前语句在原始文件中的起始行与文件名（整文件对拍时由 TSV 传入）。
   mut source_first_line : Int32
   mut source_filename : String
+  // 降级过程中遇到的未支持形式；子上下文共享同一数组，便于顶层一次报告。
+  mut errors : Array[String]
   // 旧 flisp 兼容 edition：宏定义注入 __source__/__module__。
   mut flisp_compat : Bool
   // 正在降级的索引上下文，供分支内部的 begin/end 读取数组维度。
@@ -220,6 +222,7 @@ pub fn LoweringContext::new(
     source_line_offset: 0,
     source_first_line: 1,
     source_filename: "",
+    errors: [],
     flisp_compat: false,
     index_array: None,
     index_position: 1,

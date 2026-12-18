@@ -35,6 +35,7 @@ pub fn lower_expr_with_source_info(
   filter_unnecessary_newvars(ir, ctx)
   ir.slot_header = ctx.slot_header(ir=Some(ir))
   finalize_labels(ir, ctx=Some(ctx))
+  ir.errors = ctx.errors
   ir
 }
 
@@ -1050,6 +1051,63 @@ fn compile_boxed_slot_read(
 }
 
 ///|
+/// 未支持形式所属的源码行：优先取节点内的 LineNumberNode，否则用语句起始行。
+fn lowering_error_line(value : @expr.Value) -> Int32? {
+  match value {
+    @expr.Value::Line(line~, ..) => Some(line)
+    @expr.Value::Expr(args~, ..) => {
+      for arg in args {
+        match lowering_error_line(arg) {
+          Some(line) => return Some(line)
+          None => ()
+        }
+      }
+      None
+    }
+    _ => None
+  }
+}
+
+///|
+/// 未支持形式的简短名称，用于可读报错。
+fn lowering_error_form(value : @expr.Value) -> String {
+  match value {
+    @expr.Value::Expr(head~, ..) => "`" + head + "`"
+    @expr.Value::Sym(name) => "symbol `" + name + "`"
+    @expr.Value::Quote(inner) => "quoted " + lowering_error_form(inner)
+    @expr.Value::Global(name~, ..) => "global `" + name + "`"
+    _ => "value"
+  }
+}
+
+///|
+fn record_unsupported_lowering(
+  value : @expr.Value,
+  ctx : LoweringContext,
+) -> Unit {
+  let line = lowering_error_line(value).unwrap_or(ctx.source_first_line)
+  let location = if ctx.source_filename.is_empty() {
+    "line " + line.to_string()
+  } else {
+    ctx.source_filename + ":" + line.to_string()
+  }
+  let serialized = @expr.serialize(value)
+  let excerpt = if serialized.length() > 400 {
+    serialized[0:400].to_owned() + "..."
+  } else {
+    serialized
+  }
+  ctx.errors.push(
+    "unsupported lowering form " +
+    lowering_error_form(value) +
+    " at " +
+    location +
+    ": " +
+    excerpt,
+  )
+}
+
+///|
 fn compile_value(
   value : @expr.Value,
   ctx : LoweringContext,
@@ -1966,15 +2024,8 @@ fn compile_expr(
         in_tail_pos,
       )
     _ => {
-      let fallback = SyntaxTree::leaf("value", value=@expr.serialize(value))
-      if in_tail_pos {
-        emit_return_value(ctx, ir, fallback)
-        None
-      } else if needs_value {
-        Some(fallback)
-      } else {
-        None
-      }
+      record_unsupported_lowering(value, ctx)
+      None
     }
   }
 }
