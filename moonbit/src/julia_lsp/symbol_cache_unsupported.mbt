@@ -1,4 +1,5 @@
 ///|
+#warnings("-unused_value")
 fn read_cached_symbols(
   _root : String,
   _hash : String,
@@ -8,6 +9,7 @@ fn read_cached_symbols(
 }
 
 ///|
+#warnings("-unused_value")
 fn write_cached_symbols(
   _root : String,
   _hash : String,

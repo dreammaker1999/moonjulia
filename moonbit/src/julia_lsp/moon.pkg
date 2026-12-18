@@ -5,11 +5,16 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
   "moonbitlang/x/crypto",
-  "moonbitlang/x/fs",
-  "moonbitlang/core/env",
   "mizchi/ripple",
 }
 
+#cfg(target = "native")
+import {
+  "moonbitlang/x/fs",
+  "moonbitlang/core/env",
+}
+
+#cfg(target = "native")
 import {
   "moonbitlang/core/env",
   "moonbitlang/x/fs",

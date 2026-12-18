@@ -8,19 +8,20 @@
 /// The formatter is intentionally conservative: it only rewrites whitespace
 /// between tokens. If anything looks unsafe (unbalanced block keywords), it
 /// falls back to the original source so formatting can never corrupt code.
-
 priv struct FmtToken {
   text : String
   kind : @julia_syntax.Kind
   // True when a newline (or a comment ending a line) separated this token
   // from the previous one in the original source.
   newline_before : Bool
-  // True when a line comment occupied the tail of the previous line.
-  is_line_comment : Bool
 }
 
 ///|
-fn fmt_token_text(src : @julia_syntax.SourceBytes, start : Int32, end : Int32) -> String {
+fn fmt_token_text(
+  src : @julia_syntax.SourceBytes,
+  start : Int32,
+  end : Int32,
+) -> String {
   src.slice(start, end)
 }
 
@@ -82,23 +83,13 @@ fn fmt_tokens(source : String) -> Array[FmtToken] {
         i += 1
       }
       let text = fmt_token_text(src, start, end)
-      out.push({
-        text,
-        kind: @julia_syntax.k_string,
-        newline_before,
-        is_line_comment: false,
-      })
+      out.push({ text, kind: @julia_syntax.k_string, newline_before, })
       newline_before = false
       continue
     }
     let text = fmt_token_text(src, tok.start, tok.end)
     let is_comment = k == @julia_syntax.k_comment
-    out.push({
-      text,
-      kind: k,
-      newline_before,
-      is_line_comment: is_comment,
-    })
+    out.push({ text, kind: k, newline_before, })
     // A comment always terminates the logical line in Julia. Even if the raw
     // token stream has no explicit NewlineWs (e.g. trailing comment at EOF),
     // the next token must start on a fresh line.
@@ -149,18 +140,6 @@ fn fmt_is_close_delim(text : String) -> Bool {
 }
 
 ///|
-fn fmt_is_no_space_before(text : String) -> Bool {
-  text == "," ||
-  text == ";" ||
-  text == ")" ||
-  text == "]" ||
-  text == "}" ||
-  text == "." ||
-  text == "::" ||
-  text == "'"
-}
-
-///|
 /// Decide the separator between two adjacent (non-newline) tokens.
 /// Returns " " for one space and "" for no space.
 fn fmt_inline_sep(prev : FmtToken, cur : FmtToken) -> String {
@@ -179,9 +158,13 @@ fn fmt_inline_sep(prev : FmtToken, cur : FmtToken) -> String {
   // This is distinct from a call/definition `(` and from array literals
   // (where `[` starts a line/expression, handled by the general rules).
   if cur.text == "[" &&
-    (@julia_syntax.is_identifier_kind(prev.kind) ||
+    (
+      @julia_syntax.is_identifier_kind(prev.kind) ||
       @julia_syntax.is_number_kind(prev.kind) ||
-      prev.text == ")" || prev.text == "]" || prev.text == "}") {
+      prev.text == ")" ||
+      prev.text == "]" ||
+      prev.text == "}"
+    ) {
     return ""
   }
   // Curly type parameters hug the name: `Vector{UInt8}`, `Dict{K,V}`.
@@ -199,9 +182,12 @@ fn fmt_inline_sep(prev : FmtToken, cur : FmtToken) -> String {
   // A `'` after a value is a transpose (`x'`, `f(x)'`) and hugs it. A `'` after
   // `=`/keyword/comma starts a char literal and needs a normal leading space.
   if cur.text == "'" &&
-    (@julia_syntax.is_identifier_kind(prev.kind) ||
+    (
+      @julia_syntax.is_identifier_kind(prev.kind) ||
       @julia_syntax.is_number_kind(prev.kind) ||
-      prev.text == ")" || prev.text == "]") {
+      prev.text == ")" ||
+      prev.text == "]"
+    ) {
     return ""
   }
   // String delimiters hug their contents: `"` `a # b` `"` must not get spaces
@@ -266,7 +252,8 @@ fn fmt_is_unary_context(prev : FmtToken?) -> Bool {
     Some(p) =>
       @julia_syntax.is_keyword_kind(p.kind) ||
       fmt_is_open_delim(p.text) ||
-      p.text == "," || p.text == "=" ||
+      p.text == "," ||
+      p.text == "=" ||
       @julia_syntax.is_operator_kind(p.kind)
   }
 }
@@ -296,7 +283,7 @@ pub fn format_source_full(source : String) -> String {
     return ""
   }
 
-  let out = StringBuilder::new()
+  let out = StringBuilder()
   let mut indent : Int32 = 0
   let mut prev : FmtToken? = None
   let mut prev_unary = false

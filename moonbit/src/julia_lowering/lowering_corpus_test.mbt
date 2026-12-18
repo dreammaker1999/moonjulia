@@ -173,9 +173,10 @@ test "official JuliaLowering IR corpus" {
       preamble,
       corpus_decode_b64(fields[3]),
     )
-    let is_broken = fields[2].split(",").to_array().any(fn(flag) {
-      flag == "b"
-    })
+    let is_broken = fields[2]
+      .split(",")
+      .to_array()
+      .any(fn(flag) { flag == "b" })
     if actual.trim() == expected {
       passed += 1
     } else if is_broken {

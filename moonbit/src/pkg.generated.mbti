@@ -91,6 +91,8 @@ pub fn any_error(Array[Diagnostic]) -> Bool
 
 pub fn build_expr_syntax_tree(ParseStream) -> SyntaxNode
 
+pub fn build_fast_tree(String) -> FastTreeResult
+
 pub fn build_green_tree(ParseStream) -> GreenNode
 
 pub fn build_syntax_tree(ParseStream, keep_parens? : Bool, keep_error_trivia? : Bool) -> SyntaxNode
@@ -112,6 +114,8 @@ pub fn decode_julia_escapes(String, raw? : Bool, cmd? : Bool) -> String
 pub fn dotted_kind(Kind, t_prec? : Int32) -> Kind
 
 pub fn emit_braces(ParseState, ParseStreamPosition, Kind, Int32, Int32) -> Unit
+
+pub fn fast_tree_node_count(String) -> Int32
 
 pub fn file_url(String) -> String
 
@@ -972,6 +976,11 @@ pub struct ExprContext {
   first_line : Int32
 }
 pub fn ExprContext::new(filename? : String?, first_line? : Int32) -> Self
+
+pub(all) struct FastTreeResult {
+  root : SyntaxNode?
+  ok : Bool
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FloatParseStatus {

@@ -141,6 +141,7 @@ fn definition_name(text : String, node : @julia_syntax.SyntaxNode) -> String {
 }
 
 ///|
+
 ///|
 /// Find the first identifier leaf anywhere under `node` (depth-first).
 /// Declaration headers such as `struct Foo <: Bar` nest the type name inside

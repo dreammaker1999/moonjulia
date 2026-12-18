@@ -18,26 +18,6 @@ extern "c" fn julia_stdout_write_ffi(
 ) -> Int32 = "julia_toolchain_stdout_write"
 
 ///|
-fn stdin_read_exact(length : Int32) -> Bytes? {
-  let bytes = Bytes::make(length, 0)
-  let mut offset = 0
-  while offset < length {
-    let count = julia_stdin_read_ffi(bytes, offset, length - offset)
-    if count < 0 {
-      return None
-    }
-    if count == 0 {
-      if offset == 0 {
-        return None
-      }
-      return None
-    }
-    offset += count
-  }
-  Some(bytes)
-}
-
-///|
 fn stdin_read_some() -> Bytes? {
   julia_stdio_binary_ffi()
   let bytes = Bytes::make(4096, 0)
@@ -45,7 +25,7 @@ fn stdin_read_some() -> Bytes? {
   if count <= 0 {
     return None
   }
-  Some(bytes[0:count].to_bytes())
+  Some(bytes[0:count].to_owned())
 }
 
 ///|

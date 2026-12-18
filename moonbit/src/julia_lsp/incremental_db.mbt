@@ -135,11 +135,15 @@ fn AnalysisDb::symbols(self : AnalysisDb, doc : Document) -> DocumentSymbols {
 }
 
 ///|
+/// Used by the whitebox tests to assert that analysis results are cached.
+#warnings("-unused_value")
 fn AnalysisDb::compute_count(self : AnalysisDb, uri : String) -> Int32 {
   self.lint_computes.get(uri).unwrap_or(0)
 }
 
 ///|
+/// Used by the whitebox tests to assert that analysis results are cached.
+#warnings("-unused_value")
 fn AnalysisDb::symbol_count(self : AnalysisDb, uri : String) -> Int32 {
   self.symbol_computes.get(uri).unwrap_or(0)
 }

@@ -2,6 +2,7 @@
 /// Syntax-derived document facts used by outline, navigation, completion and
 /// rename. Names are indexed as CST identifier leaves; strings and comments
 /// are deliberately absent so a rename cannot rewrite prose or docstrings.
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct DocumentSymbols {
   definitions : Array[DocDefinition]
@@ -44,6 +45,7 @@ fn symbol_kind_lsp(kind : SymbolKind) -> Int32 {
 }
 
 ///|
+
 ///|
 /// Recognize `@enum Name ... end` macrocalls and index the enum type name as a
 /// Struct-like definition. Julia's `@enum` is a macrocall in the CST, so without

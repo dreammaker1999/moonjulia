@@ -478,7 +478,9 @@ fn main {
         eprintln(f)
       }
       if result.failed > 0 {
-        println("FAILED: \{result.failed} passed: \{result.passed}  (\{elapsed} ms)")
+        println(
+          "FAILED: \{result.failed} passed: \{result.passed}  (\{elapsed} ms)",
+        )
       } else {
         println("PASSED: \{result.passed}  (\{elapsed} ms)")
       }
@@ -921,21 +923,25 @@ fn main {
     "count-nodes" => {
       println("fast_nodes=\{@jl.fast_tree_node_count(text)}")
       let full = @jl.build_expr_syntax_tree(@jl.parse_all_stream(text))
-      let mut fc = 1
       fn cnt(n : @jl.SyntaxNode) -> Int32 {
         match n.children() {
-          Some(cs) => { let mut t = 1; for c in cs { t = t + cnt(c) }; t }
+          Some(cs) => {
+            let mut t = 1
+            for c in cs {
+              t = t + cnt(c)
+            }
+            t
+          }
           None => 1
         }
       }
       println("full_nodes=\{cnt(full)}")
     }
-    "parse-fast" => {
+    "parse-fast" =>
       match @jl.build_fast_tree(text).root {
         Some(root) => println(root.to_sexpr())
         None => println("failed")
       }
-    }
     "fmt" => {
       let formatted = @julia_lsp.format_source(text)
       if args.any(fn(arg) { arg == "--check" }) {
@@ -1024,8 +1030,10 @@ fn main {
         for node in old.output_nodes() {
           if node.is_terminal() && node.kind() != @jl.k_tombstone {
             let end = pos + node.byte_span
-            if edit_start < 0 && node.kind() == @jl.k_comment &&
-              pos + 2 <= end && bytes.byte(pos) == 35 &&
+            if edit_start < 0 &&
+              node.kind() == @jl.k_comment &&
+              pos + 2 <= end &&
+              bytes.byte(pos) == 35 &&
               bytes.byte(pos + 1) != 61 {
               edit_start = pos + 2
             }
@@ -1037,8 +1045,7 @@ fn main {
           for node in old.output_nodes() {
             if node.is_terminal() && node.kind() != @jl.k_tombstone {
               let end = pos + node.byte_span
-              if edit_start < 0 && node.kind() == @jl.k_whitespace &&
-                end > pos {
+              if edit_start < 0 && node.kind() == @jl.k_whitespace && end > pos {
                 edit_start = pos
               }
               pos = end
@@ -1050,7 +1057,8 @@ fn main {
           return
         }
         let replacement = " "
-        let new_text = bytes.slice(0, edit_start) + replacement +
+        let new_text = bytes.slice(0, edit_start) +
+          replacement +
           bytes.slice(edit_start, bytes.length())
         let fresh = @jl.parse_all_stream(new_text)
         let candidate = @jl.reparse_single_trivia_edit(
@@ -1073,9 +1081,10 @@ fn main {
           stream.output_nodes().length()
         }
         let incremental_once = fn() -> Int32 {
-          match @jl.reparse_single_trivia_edit(
-            old, new_text, edit_start, edit_start,
-          ) {
+          match
+            @jl.reparse_single_trivia_edit(
+              old, new_text, edit_start, edit_start,
+            ) {
             Some(stream) => stream.output_nodes().length()
             None => 0
           }
@@ -1130,9 +1139,7 @@ fn main {
           let root = if fast.ok {
             fast.root
           } else {
-            Some(
-              @jl.build_expr_syntax_tree(@jl.parse_all_stream(bench_text)),
-            )
+            Some(@jl.build_expr_syntax_tree(@jl.parse_all_stream(bench_text)))
           }
           match root {
             Some(r) => @julia_lint.lint_tree(bench_text, r).length()

@@ -17,6 +17,8 @@ pub fn folding_range_result(Document) -> @json.Json
 
 pub fn format_source(String) -> String
 
+pub fn format_source_full(String) -> String
+
 pub fn pull_diagnostics_result(Document, lint_enabled? : Bool) -> @json.Json
 
 pub fn run_stdio_server(LanguageServer) -> Unit

@@ -3,6 +3,8 @@
 /// local files on native and return no roots on platforms without filesystem
 /// access. The resulting documents use the same CST/symbol pipeline as open
 /// editors, so cache entries never bypass parser validation.
+/// The load statistics are consumed by the native cache tests.
+#warnings("-unused_field")
 priv struct WorkspaceLoadReport {
   roots : Array[String]
   mut files_loaded : Int32
@@ -76,8 +78,7 @@ fn encode_uri_path(path : String) -> String {
 }
 
 ///|
-
-///|
+#cfg(target="native")
 fn join_path(base : String, name : String) -> String {
   let separator = if base.contains("\\") { "\\" } else { "/" }
   let joined = if base.has_suffix("\\") || base.has_suffix("/") {
@@ -114,7 +115,7 @@ fn normalize_filesystem_path(path : String) -> String {
   }
   let parts : Array[String] = []
   for part in body.split("/") {
-    let segment = part.to_string()
+    let segment = part.to_owned()
     if segment.is_empty() || segment == "." {
       continue
     }
@@ -153,9 +154,9 @@ fn file_uri_to_path(uri : String) -> String? {
   if !uri.has_prefix("file://") {
     return None
   }
-  let mut raw = uri[7:].to_string()
+  let mut raw = uri[7:].to_owned()
   if raw.has_prefix("localhost/") {
-    raw = raw[10:].to_string()
+    raw = raw[10:].to_owned()
   }
   let decoded = normalize_filesystem_path(decode_uri_component(raw))
   if decoded.has_prefix("/") && decoded.length() >= 3 && decoded[2] == ':' {

@@ -11,13 +11,13 @@ fn read_cached_symbols(
   hash : String,
   source_length : Int32,
 ) -> DocumentSymbols? {
-  let local = read_symbol_cache_file(
+  let cached = read_symbol_cache_file(
     join_path(symbol_cache_directory(root), hash + ".json"),
     hash,
     source_length,
   )
-  match local {
-    Some(_) => local
+  match cached {
+    Some(_) => cached
     None =>
       match shared_symbol_cache_directory() {
         Some(directory) =>
@@ -55,11 +55,18 @@ fn shared_symbol_cache_directory() -> String? {
     _ =>
       match @env.get_env_var("LOCALAPPDATA") {
         Some(path) if !path.is_empty() =>
-          Some(join_path(join_path(path, "julia-syntax"), symbol_cache_dir_name()))
+          Some(
+            join_path(join_path(path, "julia-syntax"), symbol_cache_dir_name()),
+          )
         _ =>
           match @env.get_env_var("XDG_CACHE_HOME") {
             Some(path) if !path.is_empty() =>
-              Some(join_path(join_path(path, "julia-syntax"), symbol_cache_dir_name()))
+              Some(
+                join_path(
+                  join_path(path, "julia-syntax"),
+                  symbol_cache_dir_name(),
+                ),
+              )
             _ =>
               match @env.get_env_var("HOME") {
                 Some(path) if !path.is_empty() =>

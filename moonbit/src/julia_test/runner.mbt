@@ -1,21 +1,25 @@
 ///|
 /// 测试运行器：逐条解释 toplevel 语句，处理赋值 / 函数定义 / @test / @testset。
-
 fn Interp::run_test(self : Interp, call : @jl.SyntaxNode) -> Unit {
   let cs = children(call)
-  if cs.length() < 2 { return }
+  if cs.length() < 2 {
+    return
+  }
   let label = cs[1:cs.length()].map(fn(n) { node_text(n) }).join(" ")
   let expr = cs[1]
   match self.eval(expr) {
-    Ok(v) => {
+    Ok(v) =>
       if rval_truthy(v) {
         self.passed += 1
       } else {
         self.failed += 1
-        let ctx = if self.testset == "" { "" } else { " [" + self.testset + "]" }
+        let ctx = if self.testset == "" {
+          ""
+        } else {
+          " [" + self.testset + "]"
+        }
         self.failures.push("@test failed: " + label + ctx)
       }
-    }
     Err(e) => {
       self.failed += 1
       self.failures.push(e)
@@ -23,9 +27,12 @@ fn Interp::run_test(self : Interp, call : @jl.SyntaxNode) -> Unit {
   }
 }
 
+///|
 fn Interp::run_testset(self : Interp, call : @jl.SyntaxNode) -> Unit {
   let cs = children(call)
-  if cs.length() < 2 { return }
+  if cs.length() < 2 {
+    return
+  }
   let mut body_idx = 1
   let mut name = ""
   let cs1k = cs[1].kind()
@@ -41,11 +48,16 @@ fn Interp::run_testset(self : Interp, call : @jl.SyntaxNode) -> Unit {
   self.testset = prev
 }
 
+///|
 fn Interp::run_function(self : Interp, n : @jl.SyntaxNode) -> Unit {
   let cs = children(n)
-  if cs.length() < 2 { return }
+  if cs.length() < 2 {
+    return
+  }
   let sig = children(cs[0])
-  if sig.length() < 1 { return }
+  if sig.length() < 1 {
+    return
+  }
   let name = node_text(sig[0])
   let params : Array[String] = []
   for i in 1..<sig.length() {
@@ -54,21 +66,31 @@ fn Interp::run_function(self : Interp, n : @jl.SyntaxNode) -> Unit {
   self.env.set(name, RFunc(name, params, cs[1]))
 }
 
+///|
 fn Interp::run_assign(self : Interp, n : @jl.SyntaxNode) -> Unit {
   let cs = children(n)
-  if cs.length() < 2 { return }
+  if cs.length() < 2 {
+    return
+  }
   let name = node_text(cs[0])
   match self.eval(cs[1]) {
-    Ok(v) => { self.env.set(name, v) }
+    Ok(v) => self.env.set(name, v)
     Err(_) => ()
   }
 }
 
+///|
 fn Interp::run_macrocall(self : Interp, n : @jl.SyntaxNode) -> Unit {
   let cs = children(n)
-  if cs.length() < 1 { return }
+  if cs.length() < 1 {
+    return
+  }
   let mcs = children(cs[0])
-  let name = if mcs.length() >= 1 { node_text(mcs[0]) } else { node_text(cs[0]) }
+  let name = if mcs.length() >= 1 {
+    node_text(mcs[0])
+  } else {
+    node_text(cs[0])
+  }
   if name == "test" {
     self.run_test(n)
   } else if name == "testset" {
@@ -76,6 +98,7 @@ fn Interp::run_macrocall(self : Interp, n : @jl.SyntaxNode) -> Unit {
   }
 }
 
+///|
 fn Interp::run_statements(self : Interp, n : @jl.SyntaxNode) -> Unit {
   let cs = children(n)
   for c in cs {
@@ -103,6 +126,7 @@ fn Interp::run_statements(self : Interp, n : @jl.SyntaxNode) -> Unit {
   }
 }
 
+///|
 pub struct RunResult {
   passed : Int32
   failed : Int32

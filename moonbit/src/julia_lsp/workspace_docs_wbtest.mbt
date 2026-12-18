@@ -162,12 +162,14 @@ test "struct with supertype indexes its name, docstring and selection" {
   let definitions = doc.analysis.symbols(doc).definitions
   // The struct type itself (kind Struct) must be indexed, not only its inner
   // constructors. `struct Foo <: Bar` nests the name in an operator node.
-  let struct_defs = definitions.filter(
-    fn(d) { d.name == "VerboseError" && d.kind == Struct },
-  )
+  let struct_defs = definitions.filter(fn(d) {
+    d.name == "VerboseError" && d.kind == Struct
+  })
   assert_eq(struct_defs.length(), 1)
   let type_def = struct_defs[0]
-  assert_true(type_def.documentation.unwrap_or("").contains("Detailed error info"))
+  assert_true(
+    type_def.documentation.unwrap_or("").contains("Detailed error info"),
+  )
   // selection must cover the type name, not the whole `<:` header.
   let name_start = byte_offset_for_test(text, "VerboseError <:", 0)
   assert_eq(type_def.selection_start, name_start)
@@ -203,7 +205,10 @@ test "qualified method definition indexes the method name and hover resolves it"
       (
         "params",
         object([
-          ("textDocument", object([("uri", json_string("file:///baseshow.jl"))])),
+          (
+            "textDocument",
+            object([("uri", json_string("file:///baseshow.jl"))]),
+          ),
           ("position", position_json(doc.map.position(show_start))),
         ]),
       ),

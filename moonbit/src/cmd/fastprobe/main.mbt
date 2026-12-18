@@ -1,3 +1,4 @@
+///|
 fn main {
   let args = @env.args()
   if args.length() < 2 {

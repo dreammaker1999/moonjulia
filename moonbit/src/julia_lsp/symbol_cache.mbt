@@ -16,6 +16,7 @@ let symbol_cache_format = 3
 /// Single source of truth for the versioned on-disk cache directory. Keeping
 /// this derived from `symbol_cache_format` means one version bump invalidates
 /// both the JSON payload and the directory holding it.
+#warnings("-unused_value")
 fn symbol_cache_dir_name() -> String {
   "symbols-v\{symbol_cache_format}"
 }
@@ -26,6 +27,7 @@ fn source_content_hash(text : String) -> String {
 }
 
 ///|
+#warnings("-unused_value")
 fn symbols_to_json(text : String, symbols : DocumentSymbols) -> @json.Json {
   let definitions = symbols.definitions.map(fn(definition) {
     object([
@@ -62,6 +64,7 @@ fn symbols_to_json(text : String, symbols : DocumentSymbols) -> @json.Json {
 }
 
 ///|
+#warnings("-unused_value")
 fn symbols_from_json(
   json : @json.Json,
   expected_hash : String,

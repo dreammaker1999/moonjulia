@@ -4,7 +4,6 @@
 /// 不经过 Julia JIT，直接解释 Julia 测试子集的 AST。启动 ~20ms vs Julia ~7.5s。
 /// 子集：整数/浮点/布尔/字符串、算术与比较、赋值、函数调用（内置 + 用户）、
 /// if/else、for 循环、@test / @testset 断言。
-
 pub enum RVal {
   RInt(Int64)
   RFloat(Double)
@@ -16,6 +15,7 @@ pub enum RVal {
   RRange(Int64, Int64)
 }
 
+///|
 pub struct Interp {
   env : Map[String, RVal]
   mut passed : Int32
@@ -24,10 +24,12 @@ pub struct Interp {
   mut testset : String
 }
 
+///|
 fn Interp::new() -> Interp {
-  Interp::{ env: Map([]), passed: 0, failed: 0, failures: [], testset: "" }
+  Interp::{ env: Map([]), passed: 0, failed: 0, failures: [], testset: "", }
 }
 
+///|
 pub fn RVal::to_string(self : RVal) -> String {
   match self {
     RInt(v) => v.to_string()
@@ -41,6 +43,7 @@ pub fn RVal::to_string(self : RVal) -> String {
   }
 }
 
+///|
 fn rval_truthy(v : RVal) -> Bool {
   match v {
     RBool(b) => b
@@ -49,6 +52,7 @@ fn rval_truthy(v : RVal) -> Bool {
   }
 }
 
+///|
 fn rval_eq(a : RVal, b : RVal) -> Bool {
   match (a, b) {
     (RInt(x), RInt(y)) => x == y
@@ -62,6 +66,7 @@ fn rval_eq(a : RVal, b : RVal) -> Bool {
   }
 }
 
+///|
 pub fn children(n : @jl.SyntaxNode) -> Array[@jl.SyntaxNode] {
   match n.children {
     Some(cs) => cs
@@ -69,6 +74,7 @@ pub fn children(n : @jl.SyntaxNode) -> Array[@jl.SyntaxNode] {
   }
 }
 
+///|
 fn node_text(n : @jl.SyntaxNode) -> String {
   match n.val {
     Some(v) => v
@@ -76,19 +82,27 @@ fn node_text(n : @jl.SyntaxNode) -> String {
   }
 }
 
+///|
 fn parse_i64(txt : String) -> Int64? {
-  Some(@string.parse_int64(txt, radix=10)) catch { _ => None }
+  Some(@string.parse_int64(txt, radix=10)) catch {
+    _ => None
+  }
 }
 
+///|
 fn parse_f64(txt : String) -> Double? {
-  Some(@string.parse_double(txt)) catch { _ => None }
+  Some(@string.parse_double(txt)) catch {
+    _ => None
+  }
 }
 
+///|
 fn is_call(n : @jl.SyntaxNode) -> Bool {
   let k = n.kind()
   @jl.k_call == k || @jl.k_dotcall == k
 }
 
+///|
 /// 判断一个节点的文本是否为二元运算符。
 /// Julia 里 == < > <= >= 等被解析成 Identifier（带 flag），不是 operator kind，
 /// 所以要按文本判断。
@@ -97,13 +111,32 @@ fn is_op_text(n : @jl.SyntaxNode) -> Bool {
     return true
   }
   let t = node_text(n)
-  t == "==" || t == "!=" || t == "<" || t == "<=" || t == ">" ||
-  t == ">=" || t == "===" || t == "!==" || t == "&&" || t == "||" ||
-  t == "+" || t == "-" || t == "*" || t == "/" || t == "%" ||
-  t == "^" || t == "\\" || t == "//" || t == "÷" || t == ":" ||
-  t == "in" || t == "isa" || t == "->"
+  t == "==" ||
+  t == "!=" ||
+  t == "<" ||
+  t == "<=" ||
+  t == ">" ||
+  t == ">=" ||
+  t == "===" ||
+  t == "!==" ||
+  t == "&&" ||
+  t == "||" ||
+  t == "+" ||
+  t == "-" ||
+  t == "*" ||
+  t == "/" ||
+  t == "%" ||
+  t == "^" ||
+  t == "\\" ||
+  t == "//" ||
+  t == "÷" ||
+  t == ":" ||
+  t == "in" ||
+  t == "isa" ||
+  t == "->"
 }
 
+///|
 fn Interp::eval_atom(self : Interp, n : @jl.SyntaxNode) -> RVal? {
   let k = n.kind()
   if @jl.k_integer == k {
@@ -120,7 +153,11 @@ fn Interp::eval_atom(self : Interp, n : @jl.SyntaxNode) -> RVal? {
   }
   if @jl.k_string == k || @jl.k_string_2 == k {
     let txt = node_text(n)
-    let inner = if txt.length() >= 2 { txt[1:txt.length() - 1].to_owned() } else { txt }
+    let inner = if txt.length() >= 2 {
+      txt[1:txt.length() - 1].to_owned()
+    } else {
+      txt
+    }
     return Some(RStr(inner))
   }
   if @jl.k_identifier == k {
@@ -133,6 +170,7 @@ fn Interp::eval_atom(self : Interp, n : @jl.SyntaxNode) -> RVal? {
   None
 }
 
+///|
 fn num_of(v : RVal) -> Double {
   match v {
     RInt(x) => x.to_double()
@@ -141,38 +179,74 @@ fn num_of(v : RVal) -> Double {
   }
 }
 
+///|
 fn binary(op : String, a : RVal, b : RVal) -> RVal? {
   if op == "+" || op == "-" || op == "*" || op == "/" || op == "%" {
     match (a, b) {
       (RInt(x), RInt(y)) => {
-        if op == "+" { return Some(RInt(x + y)) }
-        if op == "-" { return Some(RInt(x - y)) }
-        if op == "*" { return Some(RInt(x * y)) }
-        if op == "%" { return Some(RInt(x % y)) }
-        if y != 0L { return Some(RInt(x / y)) }
+        if op == "+" {
+          return Some(RInt(x + y))
+        }
+        if op == "-" {
+          return Some(RInt(x - y))
+        }
+        if op == "*" {
+          return Some(RInt(x * y))
+        }
+        if op == "%" {
+          return Some(RInt(x % y))
+        }
+        if y != 0L {
+          return Some(RInt(x / y))
+        }
         return None
       }
       _ => {
         let x = num_of(a)
         let y = num_of(b)
-        if op == "+" { return Some(RFloat(x + y)) }
-        if op == "-" { return Some(RFloat(x - y)) }
-        if op == "*" { return Some(RFloat(x * y)) }
-        if op == "/" { return Some(RFloat(x / y)) }
+        if op == "+" {
+          return Some(RFloat(x + y))
+        }
+        if op == "-" {
+          return Some(RFloat(x - y))
+        }
+        if op == "*" {
+          return Some(RFloat(x * y))
+        }
+        if op == "/" {
+          return Some(RFloat(x / y))
+        }
         return None
       }
     }
   }
-  if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+  if op == "==" ||
+    op == "!=" ||
+    op == "<" ||
+    op == "<=" ||
+    op == ">" ||
+    op == ">=" {
     let eq = rval_eq(a, b)
-    if op == "==" { return Some(RBool(eq)) }
-    if op == "!=" { return Some(RBool(!eq)) }
+    if op == "==" {
+      return Some(RBool(eq))
+    }
+    if op == "!=" {
+      return Some(RBool(!eq))
+    }
     let x = num_of(a)
     let y = num_of(b)
-    if op == "<" { return Some(RBool(x < y)) }
-    if op == "<=" { return Some(RBool(x <= y)) }
-    if op == ">" { return Some(RBool(x > y)) }
-    if op == ">=" { return Some(RBool(x >= y)) }
+    if op == "<" {
+      return Some(RBool(x < y))
+    }
+    if op == "<=" {
+      return Some(RBool(x <= y))
+    }
+    if op == ">" {
+      return Some(RBool(x > y))
+    }
+    if op == ">=" {
+      return Some(RBool(x >= y))
+    }
   }
   if op == ":" {
     match (a, b) {
@@ -183,7 +257,12 @@ fn binary(op : String, a : RVal, b : RVal) -> RVal? {
   None
 }
 
-fn Interp::call_builtin(self : Interp, name : String, args : Array[RVal]) -> RVal {
+///|
+fn Interp::call_builtin(
+  _self : Interp,
+  name : String,
+  args : Array[RVal],
+) -> RVal {
   if name == "println" || name == "print" {
     let parts = args.map(fn(v) { v.to_string() })
     println(parts.join(" "))
@@ -223,6 +302,7 @@ fn Interp::call_builtin(self : Interp, name : String, args : Array[RVal]) -> RVa
   RNothing
 }
 
+///|
 /// 求值任意节点。
 pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
   match self.eval_atom(n) {
@@ -288,7 +368,9 @@ pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
         for i in 0..<params.length() {
           let p = params[i]
           saved.push((p, self.env.get(p)))
-          if i < args.length() { self.env.set(p, args[i]) }
+          if i < args.length() {
+            self.env.set(p, args[i])
+          }
         }
         let res = match self.eval_block_return(body) {
           Ok(v) => Ok(v)
@@ -296,8 +378,8 @@ pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
         }
         for (p, old) in saved {
           match old {
-            Some(v) => { self.env.set(p, v) }
-            None => { ignore(self.env.remove(p)) }
+            Some(v) => self.env.set(p, v)
+            None => ignore(self.env.remove(p))
           }
         }
         return res
@@ -317,8 +399,12 @@ pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
       Ok(v) => rval_truthy(v)
       Err(e) => return Err(e)
     }
-    if truth { return self.eval(cs[1]) }
-    if cs.length() >= 3 { return self.eval(cs[2]) }
+    if truth {
+      return self.eval(cs[1])
+    }
+    if cs.length() >= 3 {
+      return self.eval(cs[2])
+    }
     return Ok(RNothing)
   }
 
@@ -349,7 +435,11 @@ pub fn Interp::eval(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
   Ok(RNothing)
 }
 
-pub fn Interp::eval_block_return(self : Interp, n : @jl.SyntaxNode) -> Result[RVal, String] {
+///|
+pub fn Interp::eval_block_return(
+  self : Interp,
+  n : @jl.SyntaxNode,
+) -> Result[RVal, String] {
   let cs = children(n)
   let mut last = RNothing
   for c in cs {
