@@ -111,6 +111,7 @@ pub fn no_position() -> ParseStreamPosition {
 ///|
 pub struct ParseStream {
   source_bytes : SourceBytes
+  priv start_byte : Int32
   lexer : Lexer
   lookahead : Array[RawToken]
   mut lookahead_index : Int32
@@ -140,6 +141,7 @@ pub fn ParseStream::from_bytes(
   let sentinel = RawGreenNode::terminal(k_tombstone, 0, 0, k_tombstone)
   {
     source_bytes,
+    start_byte: 0,
     lexer,
     lookahead: [],
     lookahead_index: 0,
@@ -174,6 +176,7 @@ pub fn ParseStream::with_start_index(
   let lexer = Lexer::new_at(source, start)
   {
     source_bytes: source,
+    start_byte: start,
     lexer,
     lookahead: [],
     lookahead_index: 0,
@@ -295,7 +298,7 @@ pub fn ParseStream::last_non_whitespace_byte(self : ParseStream) -> Int32 {
 
 ///|
 pub fn ParseStream::first_byte(self : ParseStream) -> Int32 {
-  self.output[0].byte_span
+  self.start_byte
 }
 
 ///|

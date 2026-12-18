@@ -49,7 +49,6 @@ test "sequential incremental edits preserve text, positions and cache invalidati
   let doc = make_document(
     "file:///test.jl", "function f()\n  x = 😀\nend\n", 1,
   )
-  doc.cached_lint = Some([])
   let replacements = ["return x\n", "\n", "β", "", "end\n"]
   for step in 0..<80 {
     let boundaries = utf8_boundaries(doc.map.bytes)
@@ -61,7 +60,6 @@ test "sequential incremental edits preserve text, positions and cache invalidati
     let expected = _replace_range(doc.text, { start, end, }, replacement)
     doc.replace(start, end, replacement, 2)
     assert_same_line_starts(doc.map, expected)
-    assert_true(doc.cached_lint is None)
     let rescanned = source_map(expected)
     for offset in utf8_boundaries(doc.map.bytes) {
       let actual = doc.map.position(offset)
@@ -173,7 +171,8 @@ test "semantic and ambiguous edits invalidate shifted diagnostics" {
 ///|
 test "randomized whitespace edit chains match fresh diagnostics" {
   let doc = make_document(
-    "file:///random-whitespace.jl", "function f(α)\n  x = α\n  y = 2\n  if length(x) == 0\n    return x\n  end\nend\ng = 😀\n",
+    "file:///random-whitespace.jl",
+    "function f(α)\n  x = α\n  y = 2\n  if length(x) == 0\n    return x\n  end\nend\ng = 😀\n",
     1,
     strict_incremental_oracle=true,
   )
@@ -221,17 +220,20 @@ test "randomized whitespace edit chains match fresh diagnostics" {
 ///|
 test "LSP consumes one verified incremental parse and counts fallbacks" {
   let doc = make_document(
-    "file:///incremental.jl", "# comment\nfunction f()\n  x = 1\nend\n", 1,
+    "file:///incremental.jl",
+    "# comment\nfunction f()\n  x = 1\nend\n",
+    1,
     strict_incremental_oracle=true,
   )
   ignore(published_diagnostics(doc))
   let hits_before = doc.incremental_token_hits
   let fallbacks_before = doc.incremental_fallbacks
   let insertion = 5
-  let expected_text = _replace_range(doc.text, {
-    start: insertion,
-    end: insertion,
-  }, "  ")
+  let expected_text = _replace_range(
+    doc.text,
+    { start: insertion, end: insertion, },
+    "  ",
+  )
   doc.replace(insertion, insertion, "  ", 2)
   ignore(published_diagnostics(doc))
   assert_eq(doc.incremental_token_hits, hits_before + 1)
@@ -284,9 +286,114 @@ test "literal diagnostics are not duplicated by LSP validation" {
 }
 
 ///|
+test "ripple memoizes lint by document URI and revision" {
+  let analysis = AnalysisDb::new()
+  let text = "function f(x)\n  return x\nend\n"
+  let uri = "file:///ripple.jl"
+  let doc = make_document(uri, text, 1, analysis~)
+  let other_uri = "file:///other.jl"
+  let other = make_document(
+    other_uri,
+    "function g(y)\n  return y\nend\n",
+    1,
+    analysis~,
+  )
+  let first = analysis.lint(doc)
+  let second = analysis.lint(doc)
+  assert_eq(first.length(), second.length())
+  assert_eq(analysis.compute_count(uri), 1)
+
+  ignore(analysis.lint(other))
+  assert_eq(analysis.compute_count(other_uri), 1)
+  let offset = text.find("return").unwrap()
+  doc.replace(offset, offset + 6, "retur", 2)
+  ignore(analysis.lint(doc))
+  assert_eq(analysis.compute_count(uri), 2)
+  ignore(analysis.lint(doc))
+  assert_eq(analysis.compute_count(uri), 2)
+  ignore(analysis.lint(other))
+  assert_eq(analysis.compute_count(other_uri), 1)
+  let latest = doc.text.find("retur").unwrap()
+  doc.replace(latest, latest + 5, "return", 3)
+  analysis.release_parsed(uri)
+  ignore(analysis.lint(doc))
+  assert_eq(analysis.compute_count(uri), 3)
+}
+
+///|
+test "LSP top-level code edit reuses prefix and matches fresh document" {
+  let text = "a = 1\nb = 2\nc = 3\n"
+  let doc = make_document("file:///top-level.jl", text, 1)
+  ignore(published_diagnostics(doc))
+  let target = text.find("2").unwrap()
+  doc.replace(target, target + 1, "20", 2)
+  ignore(published_diagnostics(doc))
+  assert_eq(doc.incremental_top_level_hits, 1)
+  let fresh = make_document(doc.uri, doc.text, 2)
+  assert_eq(
+    @julia_syntax.parse_output_fingerprint(doc.parsed().stream),
+    @julia_syntax.parse_output_fingerprint(fresh.parsed().stream),
+  )
+
+  let strict = make_document(
+    "file:///top-level-strict.jl",
+    text,
+    1,
+    strict_incremental_oracle=true,
+  )
+  ignore(published_diagnostics(strict))
+  strict.replace(target, target + 1, "4", 2)
+  let actual = published_diagnostics(strict)
+  let expected = published_diagnostics(fresh)
+  for i in 0..<expected.length() {
+    assert_eq(actual[i].stringify(), expected[i].stringify())
+  }
+  assert_eq(strict.incremental_top_level_hits, 1)
+  assert_eq(strict.incremental_equivalence_rejects, 0)
+}
+
+///|
+test "random code edits preserve top-level parse and lint equivalence" {
+  let initial = "a = 1\nb = 2\nc = 3\nd = 4\n"
+  let doc = make_document(
+    "file:///top-level-random.jl",
+    initial,
+    1,
+    strict_incremental_oracle=true,
+  )
+  ignore(published_diagnostics(doc))
+  let edits = [
+    ("2", "20"),
+    ("3", "30"),
+    ("4", "40"),
+    ("20", "2"),
+    ("b", "value_b"),
+    ("c", "value_c"),
+    ("40", "5"),
+  ]
+  let mut version = 1
+  for (needle, replacement) in edits {
+    let offset = doc.text.find(needle).unwrap()
+    doc.replace(offset, offset + needle.length(), replacement, version + 1)
+    version += 1
+    let actual = published_diagnostics(doc)
+    let fresh = make_document(doc.uri, doc.text, version)
+    let expected = published_diagnostics(fresh)
+    assert_eq(actual.length(), expected.length())
+    for i in 0..<expected.length() {
+      assert_eq(actual[i].stringify(), expected[i].stringify())
+    }
+  }
+  assert_true(doc.incremental_top_level_hits > 0)
+  assert_eq(doc.incremental_equivalence_rejects, 0)
+}
+
+///|
 test "failed incremental equivalence is rejected and fully reparsed" {
   let doc = make_document(
-    "file:///incremental-reject.jl", "# abc\nf(x)\n", 1,
+    "file:///incremental-reject.jl",
+    "# abc\nf(x)\n",
+    1,
     strict_incremental_oracle=true,
   )
   ignore(published_diagnostics(doc))
@@ -295,7 +402,10 @@ test "failed incremental equivalence is rejected and fully reparsed" {
   let root = nodes.length() - 1
   let old = nodes[root]
   nodes[root] = @julia_syntax.RawGreenNode::nonterminal(
-    old.kind(), old.flags() ^ 1, old.byte_span, old.node_span(),
+    old.kind(),
+    old.flags() ^ 1,
+    old.byte_span,
+    old.node_span(),
   )
   let rejects_before = doc.incremental_equivalence_rejects
   let hits_before = doc.incremental_token_hits

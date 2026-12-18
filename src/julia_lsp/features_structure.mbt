@@ -947,19 +947,7 @@ pub fn code_action_result(
   diagnostics : @json.Json?,
 ) -> @json.Json {
   ignore(diagnostics)
-  let parsed = doc.parsed()
-  let findings = match doc.cached_lint {
-    Some(findings) => findings
-    None =>
-      match parsed.root {
-        Some(root) => {
-          let findings = @julia_lint.lint_tree(doc.text, root)
-          doc.cached_lint = Some(findings)
-          findings
-        }
-        None => []
-      }
-  }
+  let findings = doc.analysis.lint(doc)
   let actions : Array[@json.Json] = []
   for finding in findings {
     let overlaps = finding.start <= range.end && range.start <= finding.end

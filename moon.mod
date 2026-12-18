@@ -29,4 +29,5 @@ description = "A direct MoonBit port of JuliaSyntax"
 
 import {
   "moonbitlang/x@0.5.10",
+  "mizchi/ripple@0.1.5",
 }

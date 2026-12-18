@@ -408,6 +408,8 @@ fn main {
       args[i] == "lsp" ||
       args[i] == "lint" ||
       args[i] == "lint-json" ||
+      args[i] == "lint-fast" ||
+      args[i] == "parse-fast" ||
       args[i] == "fmt" ||
       args[i] == "norm-cases" ||
       args[i] == "diag-show" ||
@@ -416,6 +418,10 @@ fn main {
       args[i] == "bench-green" ||
       args[i] == "bench-rawparse" ||
       args[i] == "bench-lint" ||
+      args[i] == "bench-lint-fast" ||
+      args[i] == "bench-fast-tree" ||
+      args[i] == "bench-full-tree" ||
+      args[i] == "count-nodes" ||
       args[i] == "bench-reparse" ||
       args[i] == "bench-encode" {
       command = args[i]
@@ -866,6 +872,55 @@ fn main {
         @env.exit(1)
       }
     }
+    "lint-fast" => {
+      let fast = @jl.build_fast_tree(text)
+      // fall back to the full parser when the fast builder is not confident
+      let root = if fast.ok {
+        fast.root
+      } else {
+        Some(@jl.build_expr_syntax_tree(@jl.parse_all_stream(text)))
+      }
+      match root {
+        Some(root) => {
+          let findings = @julia_lint.lint_tree(text, root)
+          for finding in findings {
+            let severity = finding.severity.as_str()
+            let (line, column) = @julia_lsp.diagnostic_position(
+              text,
+              finding.start,
+            )
+            println(
+              "\{line}:\{column}: \{severity} [\{finding.rule}] \{finding.message}",
+            )
+          }
+          if !findings.is_empty() {
+            @env.exit(1)
+          }
+        }
+        None => {
+          eprintln("fast tree empty")
+          @env.exit(2)
+        }
+      }
+    }
+    "count-nodes" => {
+      println("fast_nodes=\{@jl.fast_tree_node_count(text)}")
+      let full = @jl.build_expr_syntax_tree(@jl.parse_all_stream(text))
+      let mut fc = 1
+      fn cnt(n : @jl.SyntaxNode) -> Int32 {
+        match n.children() {
+          Some(cs) => { let mut t = 1; for c in cs { t = t + cnt(c) }; t }
+          None => 1
+        }
+      }
+      println("full_nodes=\{cnt(full)}")
+    }
+    "parse-fast" => {
+      match @jl.build_fast_tree(text).root {
+        Some(root) => println(root.to_sexpr())
+        None => println("failed")
+      }
+    }
     "fmt" => {
       let formatted = @julia_lsp.format_source(text)
       if args.any(fn(arg) { arg == "--check" }) {
@@ -920,6 +975,9 @@ fn main {
     | "bench-green"
     | "bench-rawparse"
     | "bench-lint"
+    | "bench-lint-fast"
+    | "bench-fast-tree"
+    | "bench-full-tree"
     | "bench-reparse"
     | "bench-encode" => {
       // `bench [iterations] <file>`: the file is the last argument unless it
@@ -1052,6 +1110,26 @@ fn main {
             { select: ids, extend_select: [], ignore: [], }
           }
           @julia_lint.lint_source(bench_text, settings~).findings.length()
+        } else if command == "bench-lint-fast" {
+          let fast = @jl.build_fast_tree(bench_text)
+          let root = if fast.ok {
+            fast.root
+          } else {
+            Some(
+              @jl.build_expr_syntax_tree(@jl.parse_all_stream(bench_text)),
+            )
+          }
+          match root {
+            Some(r) => @julia_lint.lint_tree(bench_text, r).length()
+            None => 0
+          }
+        } else if command == "bench-fast-tree" {
+          match @jl.build_fast_tree(bench_text).root {
+            Some(_) => 1
+            None => 0
+          }
+        } else if command == "bench-full-tree" {
+          @jl.build_expr_syntax_tree(@jl.parse_all_stream(bench_text)).numchildren()
         } else {
           let stream = @jl.parse_all_stream(bench_text)
           if command == "bench-green" {

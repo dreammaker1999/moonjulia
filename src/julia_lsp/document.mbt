@@ -5,13 +5,15 @@ struct Document {
   mut version : Int32
   mut map : SourceMap
   mut cached_parse : ParsedDocument?
+  mut persisted_symbols : DocumentSymbols?
   mut incremental_base : IncrementalBase?
   mut incremental_token_hits : Int32
+  mut incremental_top_level_hits : Int32
   mut incremental_fallbacks : Int32
   mut incremental_equivalence_rejects : Int32
   strict_incremental_oracle : Bool
   mut has_parsed : Bool
-  mut cached_lint : Array[@julia_lint.Finding]?
+  analysis : AnalysisDb
   mut diagnostics_valid : Bool
   mut diagnostics_include_lint : Bool
   mut last_diagnostics : Array[@json.Json]
@@ -38,15 +40,17 @@ priv struct IncrementalBase {
 
 ///|
 pub struct IncrementalStats {
-  pub token_hits : Int32
-  pub fallbacks : Int32
-  pub equivalence_rejects : Int32
+  token_hits : Int32
+  top_level_hits : Int32
+  fallbacks : Int32
+  equivalence_rejects : Int32
 }
 
 ///|
 pub fn Document::incremental_stats(self : Document) -> IncrementalStats {
   {
     token_hits: self.incremental_token_hits,
+    top_level_hits: self.incremental_top_level_hits,
     fallbacks: self.incremental_fallbacks,
     equivalence_rejects: self.incremental_equivalence_rejects,
   }
@@ -58,20 +62,25 @@ fn make_document(
   text : String,
   version : Int32,
   strict_incremental_oracle~ : Bool = false,
+  analysis? : AnalysisDb,
 ) -> Document {
+  let analysis = analysis.unwrap_or(AnalysisDb::new())
+  analysis.register(uri)
   {
     uri,
     text,
     version,
     map: source_map(text),
     cached_parse: None,
+    persisted_symbols: None,
     incremental_base: None,
     incremental_token_hits: 0,
+    incremental_top_level_hits: 0,
     incremental_fallbacks: 0,
     incremental_equivalence_rejects: 0,
     strict_incremental_oracle,
     has_parsed: false,
-    cached_lint: None,
+    analysis,
     diagnostics_valid: false,
     diagnostics_include_lint: true,
     last_diagnostics: [],
@@ -99,8 +108,10 @@ fn Document::replace(
   self.map = self.map.patch(start, end, replacement)
   self.text = self.map.text
   self.version = version
+  self.persisted_symbols = None
   match previous_parse {
-    Some(parsed) if parsed.text == previous_text && self.incremental_base is None =>
+    Some(parsed) if parsed.text == previous_text &&
+      self.incremental_base is None =>
       self.incremental_base = Some({
         text: previous_text,
         stream: parsed.stream,
@@ -110,7 +121,6 @@ fn Document::replace(
     _ => self.incremental_base = None
   }
   self.cached_parse = None
-  self.cached_lint = None
   match shifted {
     Some((spans, whitespace_index)) => {
       for i in 0..<self.last_diagnostics.length() {
@@ -231,8 +241,8 @@ fn Document::replace_all(
   self.version = version
   self.map = source_map(text)
   self.cached_parse = None
+  self.persisted_symbols = None
   self.incremental_base = None
-  self.cached_lint = None
   self.diagnostics_valid = false
   self.diagnostic_spans = []
   self.whitespace_spans = []

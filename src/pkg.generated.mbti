@@ -863,6 +863,8 @@ pub fn remove_flags(Int32, Int32) -> Int32
 
 pub fn reparse_single_trivia_edit(ParseStream, String, Int32, Int32) -> ParseStream?
 
+pub fn reparse_top_level_prefix_edit(ParseStream, String, Int32, Int32) -> ParseStream?
+
 pub fn reset_node_head(RawGreenNode, Kind?, Int32?) -> SyntaxHead
 
 pub fn run_recorded_case(RecordedParserCase) -> String
@@ -1111,6 +1113,7 @@ pub struct ParseStream {
   mut last_peek_had_whitespace : Bool
   mut parser_steps : Int32
   version : (Int32, Int32)
+  // private fields
 }
 pub fn ParseStream::at_end(Self) -> Bool
 pub fn ParseStream::bump(Self, flags? : Int32, skip_newlines? : Bool, remap_kind? : Kind, error? : String?) -> ParseStreamPosition

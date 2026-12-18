@@ -9,10 +9,31 @@ fn open_test_document(
   uri : String,
   text : String,
 ) -> Document {
-  let doc = make_document(uri, text, 1)
+  let doc = make_document(uri, text, 1, analysis=server.analysis)
   server.documents.set(uri, doc)
   server.workspace_documents.set(uri, doc)
   doc
+}
+
+///|
+fn byte_offset_for_test(text : String, needle : String, from : Int32) -> Int32 {
+  let bytes = @utf8.encode(text)
+  let target = @utf8.encode(needle)
+  let mut start = from
+  while start + target.length() <= bytes.length() {
+    let mut equal = true
+    for i in 0..<target.length() {
+      if bytes[start + i] != target[i] {
+        equal = false
+        break
+      }
+    }
+    if equal {
+      return start
+    }
+    start += 1
+  }
+  -1
 }
 
 ///|
@@ -28,7 +49,7 @@ test "workspace docstring hover and cross-file definition" {
     server, "file:///a.jl", "\"\"\"    triple(x)\n\nReturn three times `x`.\n\"\"\"\nfunction triple(x)\n    return 3x\nend\n",
   )
   ignore(open_test_document(server, "file:///b.jl", "answer = triple(2)\n"))
-  let definitions = collect_doc_definitions(first)
+  let definitions = first.analysis.symbols(first).definitions
   assert_eq(definitions.length(), 1)
   assert_eq(definitions[0].name, "triple")
   assert_true(
@@ -59,6 +80,29 @@ test "workspace docstring hover and cross-file definition" {
       assert_true(uri == Some("file:///a.jl") || uri == Some("file:///b.jl"))
     }
     _ => fail("expected definition locations")
+  }
+}
+
+///|
+test "CST outline and references exclude strings and comments" {
+  let server = test_server()
+  let text = "# phantom\nfunction visible(x)\n  println(\"phantom\")\n  return visible\nend\n"
+  let doc = open_test_document(server, "file:///symbols.jl", text)
+  let symbols = doc.analysis.symbols(doc)
+  assert_eq(symbols.definitions.length(), 1)
+  assert_eq(symbols.definitions[0].name, "visible")
+  let names = symbols.references.map(fn(reference) { reference.name })
+  assert_true(names.contains("visible"))
+  assert_false(names.contains("phantom"))
+  let first_count = doc.analysis.symbol_count(doc.uri)
+  ignore(doc.analysis.symbols(doc))
+  assert_eq(doc.analysis.symbol_count(doc.uri), first_count)
+
+  let target = byte_offset_for_test(text, "visible", 10)
+  let json = references_named_in_document(doc.uri, doc, "visible", target, true)
+  match json {
+    @json.Json::Array(items) => assert_eq(items.length(), 2)
+    _ => fail("expected reference locations")
   }
 }
 

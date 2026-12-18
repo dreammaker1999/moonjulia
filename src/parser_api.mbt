@@ -221,7 +221,7 @@ pub fn validate_tokens(stream : ParseStream) -> Unit {
   let nodes = stream.output_nodes()
   // The sentinel node occupies byte 0 in Julia's 1-based accounting; our
   // offsets are already 0-based, so the first real token starts at 0.
-  let mut fbyte = 0
+  let mut fbyte = stream.first_byte()
   for i in 1..<nodes.length() {
     let node = nodes[i]
     if !node.is_terminal() || node.kind() == k_tombstone {

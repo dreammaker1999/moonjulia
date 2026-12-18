@@ -13,7 +13,7 @@ pub fn parse_output_fingerprint(stream : ParseStream) -> String {
     if node.is_terminal() && node.kind() != k_tombstone {
       let end = pos + node.byte_span
       out += "T \{node.kind().value} \{node.flags()} \{node.orig_kind().value} \{node.byte_span} "
-      for b in source.bytes.unsafe_view(start=pos, end=end) {
+      for b in source.bytes.unsafe_view(start=pos, end~) {
         out += "\{b.to_int()},"
       }
       out += "\n"
@@ -97,11 +97,16 @@ pub fn reparse_single_trivia_edit(
     if node.kind() != k_tombstone &&
       edit_start >= pos &&
       edit_end <= end &&
-      (edit_start < end || edit_end < end || edit_start == pos ||
-        edited_index < 0) {
+      (
+        edit_start < end ||
+        edit_end < end ||
+        edit_start == pos ||
+        edited_index < 0
+      ) {
       let mut allowed = false
       if node.kind() == k_whitespace {
-        allowed = edit_start >= pos && edit_end <= end &&
+        allowed = edit_start >= pos &&
+          edit_end <= end &&
           ascii_horizontal(old_source, pos, end) &&
           ascii_horizontal(new_source, pos, end + delta)
         horizontal_start = pos
@@ -111,7 +116,8 @@ pub fn reparse_single_trivia_edit(
           ascii_horizontal(old_source, horizontal_start, end) &&
           ascii_horizontal(new_source, horizontal_start, end + delta)
       } else if node.kind() == k_comment {
-        allowed = pos + 1 < end && old_source.byte(pos) == 35 &&
+        allowed = pos + 1 < end &&
+          old_source.byte(pos) == 35 &&
           old_source.byte(pos + 1) != 61 &&
           edit_start >= pos + 2 &&
           edit_end <= end &&
@@ -127,7 +133,10 @@ pub fn reparse_single_trivia_edit(
       if allowed &&
         isolated_trivia_token(old_source, horizontal_start, end, old_lex_kind) &&
         isolated_trivia_token(
-          new_source, horizontal_start, end + delta, old_lex_kind,
+          new_source,
+          horizontal_start,
+          end + delta,
+          old_lex_kind,
         ) {
         if edited_index >= 0 {
           return None
@@ -172,8 +181,7 @@ pub fn reparse_single_trivia_edit(
     let covered_last = if is_empty { first } else { last + 1 }
     if covered_last <= edit_start && !(is_empty && first == edit_start) {
       diagnostics.push(diagnostic)
-    } else if first >= edit_end &&
-      !(first == edit_start && first == edit_end) {
+    } else if first >= edit_end && !(first == edit_start && first == edit_end) {
       diagnostics.push(Diagnostic::{
         first_byte: first + delta,
         last_byte: last + delta,
@@ -188,6 +196,7 @@ pub fn reparse_single_trivia_edit(
   }
   Some(ParseStream::{
     source_bytes: new_source,
+    start_byte: 0,
     lexer: Lexer::new(new_source),
     lookahead: [],
     lookahead_index: 0,
@@ -282,4 +291,138 @@ fn isolated_trivia_token(
   tokens[0].start == 0 &&
   tokens[0].end == end - start &&
   tokens[1].kind == k_end_marker
+}
+
+///|
+/// Prefix-reuse tier for ordinary code edits inside one top-level statement.
+/// The suffix beginning after the previous top-level statement is reparsed to
+/// EOF, so this does not yet preserve untouched following statements. It saves
+/// the prefix parse while avoiding assumptions about a local grammar seam.
+pub fn reparse_top_level_prefix_edit(
+  old : ParseStream,
+  new_text : String,
+  edit_start : Int32,
+  edit_end : Int32,
+) -> ParseStream? {
+  let old_source = old.text_bytes()
+  let new_source = SourceBytes::new(new_text)
+  let old_len = old_source.length()
+  if old.diagnostics().length() != 0 ||
+    old.first_byte() != 0 ||
+    old.next_byte() != old_len ||
+    edit_start <= 0 ||
+    edit_end < edit_start ||
+    edit_end > old_len ||
+    range_contains_newline(old_source, edit_start, edit_end) {
+    return None
+  }
+  let replacement_len = new_source.length() - old_len + edit_end - edit_start
+  let replacement_end = edit_start + replacement_len
+  if replacement_len < 0 ||
+    !byte_range_equal(old_source, 0, edit_start, new_source, 0, edit_start) ||
+    !byte_range_equal(
+      old_source,
+      edit_end,
+      old_len,
+      new_source,
+      replacement_end,
+      new_source.length(),
+    ) ||
+    range_contains_newline(new_source, edit_start, replacement_end) {
+    return None
+  }
+  let boundaries = top_level_statement_ranges(old)
+  let mut previous_end = 0
+  let mut previous_root_index = -1
+  let mut found_edit_statement = false
+  for (start, end, root_index) in boundaries {
+    if start <= edit_start && edit_end <= end {
+      found_edit_statement = true
+      break
+    }
+    if end <= edit_start {
+      previous_end = end
+      previous_root_index = root_index
+    }
+  }
+  let cut = previous_end
+  if !found_edit_statement || previous_root_index < 0 || cut >= edit_start {
+    return None
+  }
+  let output : Array[RawGreenNode] = []
+  for i in 0..<(previous_root_index + 1) {
+    output.push(old.output[i])
+  }
+  let suffix = ParseStream::with_start_index(
+    new_text,
+    cut + 1,
+    version=old.version,
+  )
+  ignore(parse_bang(suffix, rule="all"))
+  if suffix.diagnostics().length() != 0 {
+    return None
+  }
+  for i in 1..<(suffix.output.length() - 1) {
+    output.push(suffix.output[i])
+  }
+  let suffix_root = suffix.output[suffix.output.length() - 1]
+  output.push(
+    RawGreenNode::nonterminal(
+      k_toplevel,
+      suffix_root.flags(),
+      new_source.length(),
+      output.length() - 1,
+    ),
+  )
+  let root = output[output.length() - 1]
+  if root.kind() != k_toplevel || root.node_span() != output.length() - 2 {
+    return None
+  }
+  Some(ParseStream::{
+    source_bytes: new_source,
+    start_byte: 0,
+    lexer: suffix.lexer,
+    lookahead: suffix.lookahead,
+    lookahead_index: suffix.lookahead_index,
+    output,
+    next_byte: new_source.length(),
+    diagnostics: [],
+    peek_count: 0,
+    last_peek_had_whitespace: suffix.last_peek_had_whitespace,
+    parser_steps: 0,
+    version: old.version,
+  })
+}
+
+///|
+/// Byte ranges of direct children of the outer top-level root. Trivia emitted
+/// before a child belongs to that child's postorder extent.
+fn top_level_statement_ranges(
+  old : ParseStream,
+) -> Array[(Int32, Int32, Int32)] {
+  let nodes = old.output_nodes()
+  let root_index = nodes.length() - 1
+  let root = nodes[root_index]
+  if !root.is_nonterminal() {
+    return []
+  }
+  let root_start = root_index - root.node_span()
+  let ranges : Array[(Int32, Int32, Int32)] = []
+  let mut i = root_index - 1
+  let mut end = old.first_byte() + root.byte_span
+  while i >= root_start {
+    let node = nodes[i]
+    let start = end - node.byte_span
+    if node.is_nonterminal() {
+      ranges.push((start, end, i))
+    }
+    let size = if node.is_nonterminal() { node.node_span() + 1 } else { 1 }
+    i -= size
+    end = start
+  }
+  let ordered : Array[(Int32, Int32, Int32)] = []
+  for k in 0..<ranges.length() {
+    ordered.push(ranges[ranges.length() - 1 - k])
+  }
+  ordered
 }

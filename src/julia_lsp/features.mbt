@@ -51,21 +51,47 @@ fn Document::parsed(self : Document) -> ParsedDocument {
     None => {
       let mut stream = None
       match self.incremental_base {
-        Some(base) if base.text != self.text =>
-          match @julia_syntax.reparse_single_trivia_edit(
-            base.stream, self.text, base.edit_start, base.edit_end,
-          ) {
-            Some(candidate) => {
-              let mut accepted = true
-              if self.strict_incremental_oracle {
+        Some(base) if base.text != self.text => {
+          let token_candidate = @julia_syntax.reparse_single_trivia_edit(
+            base.stream,
+            self.text,
+            base.edit_start,
+            base.edit_end,
+          )
+          let top_level_candidate = if token_candidate is Some(_) {
+            None
+          } else {
+            @julia_syntax.reparse_top_level_prefix_edit(
+              base.stream,
+              self.text,
+              base.edit_start,
+              base.edit_end,
+            )
+          }
+          let (candidate, tier) = match token_candidate {
+            Some(value) => (Some(value), 0)
+            None =>
+              match top_level_candidate {
+                Some(value) => (Some(value), 1)
+                None => (None, -1)
+              }
+          }
+          match candidate {
+            Some(value) => {
+              let accepted = if self.strict_incremental_oracle {
                 let fresh = @julia_syntax.parse_all_stream(self.text)
-                accepted =
-                  @julia_syntax.parse_output_fingerprint(candidate) ==
-                    @julia_syntax.parse_output_fingerprint(fresh)
+                @julia_syntax.parse_output_fingerprint(value) ==
+                @julia_syntax.parse_output_fingerprint(fresh)
+              } else {
+                true
               }
               if accepted {
-                self.incremental_token_hits += 1
-                stream = Some(candidate)
+                if tier == 0 {
+                  self.incremental_token_hits += 1
+                } else {
+                  self.incremental_top_level_hits += 1
+                }
+                stream = Some(value)
               } else {
                 self.incremental_equivalence_rejects += 1
                 self.incremental_fallbacks += 1
@@ -73,23 +99,24 @@ fn Document::parsed(self : Document) -> ParsedDocument {
             }
             None => self.incremental_fallbacks += 1
           }
+        }
         Some(_) => self.incremental_fallbacks += 1
         None => if self.has_parsed { self.incremental_fallbacks += 1 }
       }
       self.incremental_base = None
       self.has_parsed = true
       let parsed = match stream {
-        Some(candidate) => {
+        Some(candidate) =>
           // Trivia-only reuse carries the old literal diagnostics forward;
           // rerunning validate_tokens would append duplicates.
           make_parsed_document(self.text, candidate)
-        }
         None => {
           let full = @julia_syntax.parse_all_stream(self.text)
           make_parsed_document(self.text, full)
         }
       }
       self.cached_parse = Some(parsed)
+      self.analysis.set_parsed(self)
       parsed
     }
   }
@@ -111,10 +138,12 @@ fn make_parsed_document(
       Some(tree)
     }
   }
-  let mut offset = 0
+  let mut offset = stream.first_byte()
   let whitespace_spans : Array[SourceRange] = []
   for node in stream.output_nodes() {
-    if node.is_terminal() && node.kind() != @julia_syntax.k_tombstone {
+    if node.is_terminal() && node.kind() == @julia_syntax.k_tombstone {
+      offset += node.byte_span
+    } else if node.is_terminal() {
       let next = offset + node.byte_span
       if node.kind() == @julia_syntax.k_whitespace ||
         node.kind() == @julia_syntax.k_newline_ws {
@@ -132,13 +161,7 @@ fn make_parsed_document(
       offset = next
     }
   }
-  {
-    text,
-    stream,
-    root,
-    diagnostics: stream.diagnostics(),
-    whitespace_spans,
-  }
+  { text, stream, root, diagnostics: stream.diagnostics(), whitespace_spans, }
 }
 
 ///|
@@ -203,18 +226,7 @@ fn publish_diagnostics(
   if lint_enabled {
     // `didSave` and configuration changes frequently republish an unchanged
     // document. Reuse parse and lint results; edits explicitly invalidate both.
-    let output_findings = match doc.cached_lint {
-      Some(findings) => findings
-      None =>
-        match parsed.root {
-          Some(root) => {
-            let findings = @julia_lint.lint_tree(doc.text, root)
-            doc.cached_lint = Some(findings)
-            findings
-          }
-          None => []
-        }
-    }
+    let output_findings = doc.analysis.lint(doc)
     for finding in output_findings {
       let span = { start: finding.start, end: finding.end, }
       let severity = match finding.severity {
@@ -251,69 +263,27 @@ fn publish_diagnostics(
 
 ///|
 fn document_symbols(doc : Document) -> @json.Json {
-  let bytes = @utf8.encode(doc.text)
-  let map = source_map(doc.text)
+  let map = doc.map
   let symbols : Array[@json.Json] = []
-  let lines = doc.text.split("\n")
-  let mut offset = 0
-  let keywords = ["function", "macro", "struct", "module", "baremodule"]
-  for line in lines {
-    let trimmed = line.trim_start()
-    for keyword in keywords {
-      if trimmed.has_prefix(keyword + " ") {
-        let after = trimmed[keyword.length() + 1:].to_owned().trim_start()
-        let mut name_end = 0
-        let chars = after.to_array()
-        while name_end < chars.length() {
-          let c = chars[name_end]
-          let code = c.to_int()
-          let alnum = (code >= 48 && code <= 57) ||
-            (code >= 65 && code <= 90) ||
-            (code >= 97 && code <= 122)
-          if alnum || c == '_' || c == '!' {
-            name_end += 1
-          } else {
-            break
-          }
-        }
-        if name_end > 0 {
-          let leading = line.length() - trimmed.length()
-          let name = after.to_owned()[0:name_end].to_owned()
-          let start = offset +
-            leading +
-            keyword.length() +
-            1 +
-            (after.length() - after.trim_start().length())
-          let range = { start, end: start + name.length(), }
-          symbols.push(
-            object([
-              ("name", json_string(name)),
-              (
-                "kind",
-                json_number(
-                  if keyword == "module" {
-                    2
-                  } else if keyword == "struct" {
-                    23
-                  } else {
-                    12
-                  },
-                ),
-              ),
-              (
-                "range",
-                range_json(map, { start: offset, end: offset + line.length(), }),
-              ),
-              ("selectionRange", range_json(map, range)),
-            ]),
-          )
-        }
-        break
-      }
-    }
-    offset += line.length() + 1
+  for definition in doc.analysis.symbols(doc).definitions {
+    symbols.push(
+      object([
+        ("name", json_string(definition.name)),
+        ("kind", json_number(symbol_kind_lsp(definition.kind))),
+        (
+          "range",
+          range_json(map, { start: definition.start, end: definition.end, }),
+        ),
+        (
+          "selectionRange",
+          range_json(map, {
+            start: definition.selection_start,
+            end: definition.selection_end,
+          }),
+        ),
+      ]),
+    )
   }
-  ignore(bytes)
   @json.Json::array(symbols)
 }
 
@@ -368,7 +338,7 @@ fn completion_items(
 
 ///|
 fn hover_result(doc : Document, offset : Int32) -> @json.Json? {
-  let range = match identifier_at(doc.text, offset) {
+  let range = match identifier_reference_at(doc, offset) {
     Some(range) => range
     None => return None
   }
@@ -436,7 +406,7 @@ fn references_in_document(
   offset : Int32,
   include_declaration : Bool,
 ) -> @json.Json {
-  let target = match identifier_at(doc.text, offset) {
+  let target = match identifier_reference_at(doc, offset) {
     Some(range) => range
     None => return @json.Json::array([])
   }
@@ -451,27 +421,44 @@ fn references_in_document(
 }
 
 ///|
+fn definitions_in_document(
+  uri : String,
+  doc : Document,
+  name : String,
+  _target_start : Int32,
+) -> @json.Json {
+  let locations : Array[@json.Json] = []
+  for definition in doc.analysis.symbols(doc).definitions {
+    if definition.name == name {
+      locations.push(
+        location_json(uri, doc.map, {
+          start: definition.selection_start,
+          end: definition.selection_end,
+        }),
+      )
+    }
+  }
+  @json.Json::array(locations)
+}
+
+///|
 fn references_named_in_document(
   uri : String,
   doc : Document,
   name : String,
-  target_start : Int32,
+  _target_start : Int32,
   include_declaration : Bool,
 ) -> @json.Json {
-  let bytes = doc.map.bytes
   let locations : Array[@json.Json] = []
-  let mut i = 0
-  while i < bytes.length() {
-    match identifier_at_bytes(bytes, i) {
-      Some(range) if range.start == i => {
-        let candidate = @utf8.decode_lossy(bytes[range.start:range.end])
-        if candidate == name &&
-          (include_declaration || range.start != target_start) {
-          locations.push(location_json(uri, doc.map, range))
-        }
-        i = range.end
-      }
-      _ => i += 1
+  for reference in doc.analysis.symbols(doc).references {
+    if reference.name == name &&
+      (include_declaration || !reference.is_definition) {
+      locations.push(
+        location_json(uri, doc.map, {
+          start: reference.start,
+          end: reference.end,
+        }),
+      )
     }
   }
   @json.Json::array(locations)

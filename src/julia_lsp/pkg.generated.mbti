@@ -45,6 +45,7 @@ pub fn Document::incremental_stats(Self) -> IncrementalStats
 
 pub struct IncrementalStats {
   token_hits : Int32
+  top_level_hits : Int32
   fallbacks : Int32
   equivalence_rejects : Int32
 }
@@ -54,6 +55,7 @@ pub struct LanguageServer {
   mut shutdown_requested : Bool
   mut lint_enabled : Bool
   workspace_documents : Map[String, Document]
+  // private fields
 }
 pub fn LanguageServer::handle_json(Self, @json.Json) -> Array[@json.Json]
 pub fn LanguageServer::new() -> Self

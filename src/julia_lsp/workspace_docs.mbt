@@ -3,55 +3,16 @@
 /// local binding/method information and external SymbolServer stores: local
 /// definitions and docstrings are indexed from CST, while unknown Base/Core
 /// names keep the conservative built-in documentation path in features.mbt.
+#derive(Eq, Debug)
 priv struct DocDefinition {
   name : String
+  kind : SymbolKind
   signature : String
   documentation : String?
   start : Int32
   end : Int32
-}
-
-///|
-fn collect_doc_definitions(doc : Document) -> Array[DocDefinition] {
-  let parsed = doc.parsed()
-  let root = match parsed.root {
-    Some(root) => root
-    None => return []
-  }
-  let definitions : Array[DocDefinition] = []
-  walk_docs(root, None, fn(node, parent) {
-    let kind = node.kind()
-    if kind == @julia_syntax.k_function || kind == @julia_syntax.k_macro {
-      let kids = children_node(node)
-      if !kids.is_empty() {
-        let signature = kids[0]
-        let name = definition_name(doc.text, signature)
-        if !name.is_empty() {
-          definitions.push({
-            name,
-            signature: source_slice(doc.text, signature),
-            documentation: attached_docstring(doc.text, parent),
-            start: node_start(signature),
-            end: node_end(signature),
-          })
-        }
-      }
-    } else if kind == @julia_syntax.k_struct ||
-      kind == @julia_syntax.k_module ||
-      kind == @julia_syntax.k_baremodule {
-      let name = simple_declaration_name(doc.text, node)
-      if !name.is_empty() {
-        definitions.push({
-          name,
-          signature: source_slice(doc.text, node),
-          documentation: attached_docstring(doc.text, parent),
-          start: node_start(node),
-          end: node_end(node),
-        })
-      }
-    }
-  })
-  definitions
+  selection_start : Int32
+  selection_end : Int32
 }
 
 ///|
@@ -189,14 +150,10 @@ fn find_workspace_definition(
   name : String,
 ) -> DocDefinition? {
   let matches : Array[DocDefinition] = []
-  for (_, doc) in server.workspace_documents {
-    for definition in collect_doc_definitions(doc) {
-      // Duplicate method overloads are useful for signature help, but a plain
-      // hover/definition must not choose one arbitrarily.
-      if definition.name == name {
-        matches.push(definition)
-      }
-    }
+  for (_, definition) in refresh_workspace_index(server).definitions_named(name) {
+    // Duplicate method overloads are useful for signature help, but a plain
+    // hover/definition must not choose one arbitrarily.
+    matches.push(definition)
   }
   if matches.is_empty() {
     return None
@@ -234,22 +191,8 @@ fn workspace_completion_items(
   server : LanguageServer,
   uri : String,
 ) -> Array[String] {
-  let names : Array[String] = []
-  let add = fn(definitions : Array[DocDefinition]) {
-    for definition in definitions {
-      if !names.contains(definition.name) {
-        names.push(definition.name)
-      }
-    }
-  }
-  match server.documents.get(uri) {
-    Some(doc) => add(collect_doc_definitions(doc))
-    None => ()
-  }
-  for (_, doc) in server.workspace_documents {
-    add(collect_doc_definitions(doc))
-  }
-  names
+  ignore(uri)
+  refresh_workspace_index(server).names()
 }
 
 ///|
@@ -258,20 +201,12 @@ fn workspace_signatures(
   uri : String,
   name : String,
 ) -> Array[String] {
+  ignore(uri)
   let signatures : Array[String] = []
-  let add = fn(definitions : Array[DocDefinition]) {
-    for definition in definitions {
-      if definition.name == name && !signatures.contains(definition.signature) {
-        signatures.push(definition.signature)
-      }
+  for (_, definition) in refresh_workspace_index(server).definitions_named(name) {
+    if !signatures.contains(definition.signature) {
+      signatures.push(definition.signature)
     }
-  }
-  match server.documents.get(uri) {
-    Some(doc) => add(collect_doc_definitions(doc))
-    None => ()
-  }
-  for (_, doc) in server.workspace_documents {
-    add(collect_doc_definitions(doc))
   }
   signatures
 }
@@ -378,28 +313,23 @@ fn workspace_signature_help(
 ///|
 fn workspace_definition_locations(
   server : LanguageServer,
-  _uri : String,
   name : String,
 ) -> Array[@json.Json] {
   let locations : Array[@json.Json] = []
-  let add = fn(definitions : Array[DocDefinition], definition_uri : String) {
-    for definition in definitions {
-      if definition.name == name {
-        match server.workspace_documents.get(definition_uri) {
-          Some(doc) =>
-            locations.push(
-              location_json(definition_uri, doc.map, {
-                start: definition.start,
-                end: definition.end,
-              }),
-            )
-          None => ()
-        }
-      }
+  for
+    (definition_uri, definition) in refresh_workspace_index(server).definitions_named(
+      name,
+    ) {
+    match server.workspace_documents.get(definition_uri) {
+      Some(doc) =>
+        locations.push(
+          location_json(definition_uri, doc.map, {
+            start: definition.selection_start,
+            end: definition.selection_end,
+          }),
+        )
+      None => ()
     }
-  }
-  for definition_uri, doc in server.workspace_documents {
-    add(collect_doc_definitions(doc), definition_uri)
   }
   locations
 }

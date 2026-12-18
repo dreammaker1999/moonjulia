@@ -1,6 +1,9 @@
 ///|
 pub struct LanguageServer {
   documents : Map[String, Document]
+  priv analysis : AnalysisDb
+  priv index : WorkspaceIndex
+  priv mut pending_roots : Array[String]
   mut shutdown_requested : Bool
   mut lint_enabled : Bool
   workspace_documents : Map[String, Document]
@@ -10,9 +13,20 @@ pub struct LanguageServer {
 pub fn LanguageServer::new() -> LanguageServer {
   {
     documents: {},
+    analysis: AnalysisDb::new(),
+    index: WorkspaceIndex::new(),
+    pending_roots: [],
     shutdown_requested: false,
     lint_enabled: true,
     workspace_documents: {},
+  }
+}
+
+///|
+fn LanguageServer::document(self : LanguageServer, uri : String) -> Document? {
+  match self.documents.get(uri) {
+    Some(doc) => Some(doc)
+    None => self.workspace_documents.get(uri)
   }
 }
 
@@ -32,6 +46,7 @@ pub fn LanguageServer::handle_json(
     return [response_result(id, @json.Json::null())]
   }
   if kw_method == "initialize" {
+    self.pending_roots = workspace_root_uris(params)
     let capabilities = object([
       ("textDocumentSync", json_number(2)),
       (
@@ -118,6 +133,12 @@ pub fn LanguageServer::handle_json(
     return [response_result(id, result)]
   }
   if kw_method == "initialized" {
+    // The initialize params are not replayed by all clients, so roots are
+    // captured there and consumed once when initialization completes.
+    if !self.pending_roots.is_empty() {
+      ignore(load_workspace_roots(self, self.pending_roots))
+      self.pending_roots = []
+    }
     return []
   }
   if kw_method == "workspace/didChangeConfiguration" {
@@ -141,17 +162,19 @@ pub fn LanguageServer::handle_json(
   }
   if kw_method == "textDocument/didOpen" {
     let doc_params = field(params, "textDocument")
-    let uri = string_field(doc_params, "uri").unwrap_or("")
+    let uri = normalize_document_uri(
+      string_field(doc_params, "uri").unwrap_or(""),
+    )
     let text = string_field(doc_params, "text").unwrap_or("")
     let version = int_field(doc_params, "version").unwrap_or(1)
-    let doc = make_document(uri, text, version)
+    let doc = make_document(uri, text, version, analysis=self.analysis)
     self.documents.set(uri, doc)
     self.workspace_documents.set(uri, doc)
     return [publish_diagnostics(doc, lint_enabled=self.lint_enabled)]
   }
   if kw_method == "textDocument/didChange" {
     let doc_id = field(params, "textDocument")
-    let uri = string_field(doc_id, "uri").unwrap_or("")
+    let uri = normalize_document_uri(string_field(doc_id, "uri").unwrap_or(""))
     let version = int_field(doc_id, "version").unwrap_or(1)
     let changes = array_field(params, "contentChanges")
     let doc = match self.documents.get(uri) {
@@ -160,7 +183,7 @@ pub fn LanguageServer::handle_json(
         let text = string_field(field(params, "textDocument"), "text").unwrap_or(
           "",
         )
-        make_document(uri, text, version)
+        make_document(uri, text, version, analysis=self.analysis)
       }
     }
     for change in changes {
@@ -183,7 +206,6 @@ pub fn LanguageServer::handle_json(
     doc.version = version
     if changes.length() != 1 {
       doc.cached_parse = None
-      doc.cached_lint = None
       doc.diagnostics_valid = false
       doc.diagnostic_spans = []
       doc.whitespace_spans = []
@@ -194,17 +216,29 @@ pub fn LanguageServer::handle_json(
   }
   if kw_method == "workspace/didChangeWatchedFiles" {
     for change in array_field(params, "changes") {
-      let uri = string_field(Some(change), "uri").unwrap_or("")
+      let uri = normalize_document_uri(
+        string_field(Some(change), "uri").unwrap_or(""),
+      )
       let kind = int_field(Some(change), "type").unwrap_or(0)
+      if self.documents.contains(uri) {
+        // Unsaved editor state wins over on-disk churn.
+        continue
+      }
       if kind == 3 {
         self.workspace_documents.remove(uri)
+        self.index.remove(uri)
+        self.analysis.release_parsed(uri)
+      } else {
+        ignore(reload_workspace_uri(self, uri))
       }
     }
     return []
   }
   if kw_method == "textDocument/didSave" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-    match self.documents.get(uri) {
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
+    match self.document(uri) {
       Some(doc) =>
         return [publish_diagnostics(doc, lint_enabled=self.lint_enabled)]
       None => ()
@@ -212,8 +246,22 @@ pub fn LanguageServer::handle_json(
     return []
   }
   if kw_method == "textDocument/didClose" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
     self.documents.remove(uri)
+    if self.workspace_documents.contains(uri) {
+      // A file discovered from disk remains in the workspace after its editor
+      // closes. reload_workspace_uri restores the on-disk buffer; an unsaved
+      // scratch document has no disk representation and must disappear.
+      if !reload_workspace_uri(self, uri) {
+        self.workspace_documents.remove(uri)
+        self.index.remove(uri)
+        self.analysis.release_parsed(uri)
+      }
+    } else {
+      self.analysis.release_parsed(uri)
+    }
     return [
       notification(
         "textDocument/publishDiagnostics",
@@ -226,8 +274,10 @@ pub fn LanguageServer::handle_json(
   }
   if kw_method == "textDocument/formatting" ||
     kw_method == "textDocument/rangeFormatting" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-    match self.documents.get(uri) {
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
+    match self.document(uri) {
       Some(doc) => {
         let formatted = format_source(doc.text)
         let map = doc.map
@@ -242,34 +292,42 @@ pub fn LanguageServer::handle_json(
     }
   }
   if kw_method == "textDocument/foldingRange" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-    match self.documents.get(uri) {
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
+    match self.document(uri) {
       Some(doc) => return [response_result(id, folding_range_result(doc))]
       None => ()
     }
   }
   if kw_method == "textDocument/selectionRange" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
     let positions : Array[TextPosition] = []
     for position in array_field(params, "positions") {
       positions.push(lsp_position(Some(position)))
     }
-    match self.documents.get(uri) {
+    match self.document(uri) {
       Some(doc) =>
         return [response_result(id, selection_range_result(doc, positions))]
       None => ()
     }
   }
   if kw_method == "textDocument/semanticTokens/full" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-    match self.documents.get(uri) {
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
+    match self.document(uri) {
       Some(doc) => return [response_result(id, semantic_tokens_result(doc))]
       None => ()
     }
   }
   if kw_method == "textDocument/diagnostic" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-    match self.documents.get(uri) {
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
+    match self.document(uri) {
       Some(doc) =>
         return [
           response_result(
@@ -281,11 +339,13 @@ pub fn LanguageServer::handle_json(
     }
   }
   if kw_method == "textDocument/codeAction" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
     let range = field(params, "range")
     let start = lsp_position(field(range, "start"))
     let end = lsp_position(field(range, "end"))
-    match self.documents.get(uri) {
+    match self.document(uri) {
       Some(doc) => {
         let source_range = {
           start: doc.map.offset(start),
@@ -303,8 +363,10 @@ pub fn LanguageServer::handle_json(
     }
   }
   if kw_method == "textDocument/documentSymbol" {
-    let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-    match self.documents.get(uri) {
+    let uri = normalize_document_uri(
+      string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+    )
+    match self.document(uri) {
       Some(doc) => return [response_result(id, document_symbols(doc))]
       None => ()
     }
@@ -312,38 +374,40 @@ pub fn LanguageServer::handle_json(
   if kw_method == "workspace/symbol" {
     let query = string_field(params, "query").unwrap_or("")
     let symbols : Array[@json.Json] = []
-    for uri, doc in self.documents {
-      match document_symbols(doc) {
-        @json.Json::Array(items) =>
-          for item in items {
-            let name = string_field(Some(item), "name").unwrap_or("")
-            if query.is_empty() || name.has_prefix(query) {
+    let index = refresh_workspace_index(self)
+    for uri, definitions in index_shards(index) {
+      for definition in definitions {
+        if query.is_empty() || definition.name.has_prefix(query) {
+          match self.workspace_documents.get(uri) {
+            Some(target_doc) => {
+              let range = range_json(target_doc.map, {
+                start: definition.selection_start,
+                end: definition.selection_end,
+              })
               let location = object([
                 ("uri", json_string(uri)),
-                (
-                  "range",
-                  field(Some(item), "selectionRange").unwrap_or(
-                    @json.Json::null(),
-                  ),
-                ),
+                ("range", range),
               ])
               symbols.push(
                 object([
-                  ("name", json_string(name)),
-                  ("kind", field(Some(item), "kind").unwrap_or(json_number(12))),
+                  ("name", json_string(definition.name)),
+                  ("kind", json_number(symbol_kind_lsp(definition.kind))),
                   ("location", location),
                 ]),
               )
             }
+            None => ()
           }
-        _ => ()
+        }
       }
     }
     return [response_result(id, @json.Json::array(symbols))]
   }
   let position = lsp_position(field(params, "position"))
-  let uri = string_field(field(params, "textDocument"), "uri").unwrap_or("")
-  let doc = self.documents.get(uri)
+  let uri = normalize_document_uri(
+    string_field(field(params, "textDocument"), "uri").unwrap_or(""),
+  )
+  let doc = self.document(uri)
   let offset = match doc {
     Some(doc) => doc.map.offset(position)
     None => 0
@@ -367,7 +431,7 @@ pub fn LanguageServer::handle_json(
   if kw_method == "textDocument/hover" {
     match doc {
       Some(doc) => {
-        let workspace_hover = match identifier_at(doc.text, offset) {
+        let workspace_hover = match identifier_reference_at(doc, offset) {
           Some(target) =>
             find_workspace_definition(
               self,
@@ -407,7 +471,7 @@ pub fn LanguageServer::handle_json(
           None => false
         }
         let kw_local = references_in_document(uri, doc, offset, kw_include)
-        let target = identifier_at(doc.text, offset)
+        let target = identifier_reference_at(doc, offset)
         let name = match target {
           Some(range) =>
             @utf8.decode_lossy(doc.map.bytes[range.start:range.end])
@@ -415,17 +479,14 @@ pub fn LanguageServer::handle_json(
         }
         let workspace : Array[@json.Json] = []
         if !name.is_empty() {
-          for other_uri, other_doc in self.workspace_documents {
-            if other_uri != uri {
-              match
-                references_named_in_document(
-                  other_uri, other_doc, name, -1, kw_include,
-                ) {
-                @json.Json::Array(items) =>
-                  for location in items {
-                    workspace.push(location)
-                  }
-                _ => ()
+          for reference in refresh_workspace_index(self).references_named(name) {
+            if reference.uri != uri && (kw_include || !reference.is_definition) {
+              match self.workspace_documents.get(reference.uri) {
+                Some(other_doc) =>
+                  workspace.push(
+                    location_json(reference.uri, other_doc.map, reference.range),
+                  )
+                None => ()
               }
             }
           }
@@ -438,17 +499,20 @@ pub fn LanguageServer::handle_json(
   if kw_method == "textDocument/definition" {
     match doc {
       Some(doc) => {
-        let local_locations = references_in_document(uri, doc, offset, true)
-        let target = identifier_at(doc.text, offset)
+        let target = identifier_reference_at(doc, offset)
         let name = match target {
           Some(range) =>
             @utf8.decode_lossy(doc.map.bytes[range.start:range.end])
           None => ""
         }
+        let local_locations = match target {
+          Some(target) => definitions_in_document(uri, doc, name, target.start)
+          None => @json.Json::array([])
+        }
         let workspace_locations = if name.is_empty() {
           []
         } else {
-          workspace_definition_locations(self, uri, name)
+          workspace_definition_locations(self, name)
         }
         let locations = merge_location_json(
           local_locations, workspace_locations,
@@ -469,33 +533,30 @@ pub fn LanguageServer::handle_json(
     match doc {
       Some(doc) => {
         let new_name = string_field(params, "newName").unwrap_or("")
-        let target = identifier_at(doc.text, offset)
+        let target = identifier_reference_at(doc, offset)
         match target {
           Some(target_range) => {
             let name = @utf8.decode_lossy(
               doc.map.bytes[target_range.start:target_range.end],
             )
             let changes : Map[String, @json.Json] = Map([])
-            for target_uri, target_doc in self.workspace_documents {
-              let locations = references_named_in_document(
-                target_uri, target_doc, name, -1, true,
-              )
-              let edits : Array[@json.Json] = []
-              match locations {
-                @json.Json::Array(items) =>
-                  for location in items {
-                    let range = field(Some(location), "range").unwrap_or(
-                      @json.Json::null(),
-                    )
-                    edits.push(
-                      object([
-                        ("range", range),
-                        ("newText", json_string(new_name)),
-                      ]),
-                    )
-                  }
-                _ => ()
+            let edits_by_uri : Map[String, Array[@json.Json]] = Map([])
+            for
+              reference in refresh_workspace_index(self).references_named(name) {
+              let edits = edits_by_uri.get(reference.uri).unwrap_or([])
+              match self.workspace_documents.get(reference.uri) {
+                Some(target_doc) =>
+                  edits.push(
+                    object([
+                      ("range", range_json(target_doc.map, reference.range)),
+                      ("newText", json_string(new_name)),
+                    ]),
+                  )
+                None => ()
               }
+              edits_by_uri.set(reference.uri, edits)
+            }
+            for target_uri, edits in edits_by_uri {
               if !edits.is_empty() {
                 changes.set(target_uri, @json.Json::array(edits))
               }
