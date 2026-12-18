@@ -1,0 +1,988 @@
+{"production":"parse_toplevel","input":"a \n b","expected":"(toplevel a b)","regex":false,"version":null}
+{"production":"parse_toplevel","input":"a;b \n c;d","expected":"(toplevel (toplevel-; a b) (toplevel-; c d))","regex":false,"version":null}
+{"production":"parse_toplevel","input":"a \n \n","expected":"(toplevel a)","regex":false,"version":null}
+{"production":"parse_toplevel","input":"","expected":"(toplevel)","regex":false,"version":null}
+{"production":"parse_block","input":"a;b;c","expected":"(block a b c)","regex":false,"version":null}
+{"production":"parse_block","input":"a;;;b;;","expected":"(block a b)","regex":false,"version":null}
+{"production":"parse_block","input":";a","expected":"(block a)","regex":false,"version":null}
+{"production":"parse_block","input":"\n a","expected":"(block a)","regex":false,"version":null}
+{"production":"parse_block","input":"a\nb","expected":"(block a b)","regex":false,"version":null}
+{"production":"parse_stmts","input":"a;b;c","expected":"(toplevel-; a b c)","regex":false,"version":null}
+{"production":"parse_stmts","input":"a;;;b;;","expected":"(toplevel-; a b)","regex":false,"version":null}
+{"production":"parse_stmts","input":" \"x\" a ; \"y\" b ","expected":"(toplevel-; (doc (string \"x\") a) (doc (string \"y\") b))","regex":false,"version":null}
+{"production":"parse_stmts","input":"x y","expected":"(wrapper x (error-t y))","regex":false,"version":null}
+{"production":"parse_stmts","input":"\"$(@foo x\n y)\"","expected":"(string (parens (macrocall (macro_name foo) x) (error-t y)))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"function f(@nospecialize x\n y) end","expected":"(function (call f (macrocall (macro_name nospecialize) x) (error-t y)) (block))","regex":false,"version":[1,14]}
+{"production":"parse_eq","input":"a = b","expected":"(= a b)","regex":false,"version":null}
+{"production":"parse_eq","input":"a .= b","expected":"(.= a b)","regex":false,"version":null}
+{"production":"parse_eq","input":"a += b","expected":"(op= a + b)","regex":false,"version":null}
+{"production":"parse_eq","input":"a .+= b","expected":"(.op= a + b)","regex":false,"version":null}
+{"production":"parse_eq","input":"a +%= b","expected":"(op= a +% b)","regex":false,"version":[1,14]}
+{"production":"parse_eq","input":"a -%= b","expected":"(op= a -% b)","regex":false,"version":[1,14]}
+{"production":"parse_eq","input":"a *%= b","expected":"(op= a *% b)","regex":false,"version":[1,14]}
+{"production":"parse_eq","input":"a, b = c, d","expected":"(= (tuple a b) (tuple c d))","regex":false,"version":null}
+{"production":"parse_eq","input":"x, = xs","expected":"(= (tuple x) xs)","regex":false,"version":null}
+{"production":"parse_eq","input":"[a ~b]","expected":"(hcat a (call-pre ~ b))","regex":false,"version":null}
+{"production":"parse_eq","input":"a ~ b","expected":"(call-i a ~ b)","regex":false,"version":null}
+{"production":"parse_eq","input":"a .~ b","expected":"(dotcall-i a ~ b)","regex":false,"version":null}
+{"production":"parse_eq","input":"[a ~ b c]","expected":"(hcat (call-i a ~ b) c)","regex":false,"version":null}
+{"production":"parse_eq","input":"[a~b]","expected":"(vect (call-i a ~ b))","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x) .= 1","expected":"(.= (call f x) 1)","regex":false,"version":null}
+{"production":"parse_eq","input":"::g() = 1","expected":"(= (::-pre (call g)) 1)","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x) = 1","expected":"(function-= (call f x) 1)","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x)::T = 1","expected":"(function-= (::-i (call f x) T) 1)","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x) where S where U = 1","expected":"(function-= (where (where (call f x) S) U) 1)","regex":false,"version":null}
+{"production":"parse_eq","input":"(f(x)::T) where S = 1","expected":"(function-= (where (parens (::-i (call f x) T)) S) 1)","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x) = 1 = 2","expected":"(function-= (call f x) (= 1 2))","regex":false,"version":null}
+{"production":"parse_eq","input":"f() = function (;x=1) end","expected":"(function-= (call f) (function (tuple-p (parameters (= x 1))) (block)))","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x)::T = function (;y) end","expected":"(function-= (::-i (call f x) T) (function (tuple-p (parameters y)) (block)))","regex":false,"version":null}
+{"production":"parse_eq","input":"f(x) where T = function (;y) end","expected":"(function-= (where (call f x) T) (function (tuple-p (parameters y)) (block)))","regex":false,"version":null}
+{"production":"parse_eq","input":"f() = function (","expected":"(function-= (call f) (function (tuple-p (error-t)) (block (error)) (error-t)))","regex":false,"version":null}
+{"production":"parse_eq","input":"a +₁= b","expected":"(call-i a +₁ (error =))","regex":false,"version":null}
+{"production":"parse_eq","input":"⋅ = 5","expected":"(= ⋅ 5)","regex":false,"version":null}
+{"production":"parse_eq","input":"⋅=5","expected":"(= ⋅ 5)","regex":false,"version":null}
+{"production":"parse_eq","input":"a +== b","expected":"(call-i a + (call-pre (error ==) b))","regex":false,"version":null}
+{"production":"parse_eq","input":"a -=> b","expected":"(call-i a - (call-pre (error =>) b))","regex":false,"version":null}
+{"production":"parse_eq","input":"a +%== b","expected":"(call-i a +% (call-pre (error ==) b))","regex":false,"version":[1,14]}
+{"production":"parse_eq","input":"a -%=> b","expected":"(call-i a -% (call-pre (error =>) b))","regex":false,"version":[1,14]}
+{"production":"parse_eq","input":"a >>>== b","expected":"(call-i a >>> (call-pre (error ==) b))","regex":false,"version":null}
+{"production":"parse_eq","input":"a .+== b","expected":"(dotcall-i a + (call-pre (error ==) b))","regex":false,"version":null}
+{"production":"parse_pair","input":"a => b","expected":"(call-i a => b)","regex":false,"version":null}
+{"production":"parse_pair","input":"a .=> b","expected":"(dotcall-i a => b)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ? b : c","expected":"(? a b c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ?\nb : c","expected":"(? a b c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ? b :\nc","expected":"(? a b c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ? b : c:d","expected":"(? a b (call-i c : d))","regex":false,"version":null}
+{"production":"parse_cond","input":"a? b : c","expected":"(? a (error-t) b c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ?b : c","expected":"(? a (error-t) b c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ? b: c","expected":"(? a b (error-t) c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ? b :c","expected":"(? a b (error-t) c)","regex":false,"version":null}
+{"production":"parse_cond","input":"a ? b c","expected":"(? a b (error-t) c)","regex":false,"version":null}
+{"production":"parse_cond","input":"A[x ? y : end]","expected":"(ref A (? x y end))","regex":false,"version":null}
+{"production":"parse_arrow","input":"x → y","expected":"(call-i x → y)","regex":false,"version":null}
+{"production":"parse_arrow","input":"x <--> y","expected":"(call-i x <--> y)","regex":false,"version":null}
+{"production":"parse_arrow","input":"x --> y","expected":"(--> x y)","regex":false,"version":null}
+{"production":"parse_arrow","input":"x .--> y","expected":"(dotcall-i x --> y)","regex":false,"version":null}
+{"production":"parse_arrow","input":"x -->₁ y","expected":"(call-i x -->₁ y)","regex":false,"version":null}
+{"production":"parse_or","input":"x || y || z","expected":"(|| x (|| y z))","regex":false,"version":null}
+{"production":"parse_or","input":"x .|| y","expected":"(error (.|| x y))","regex":false,"version":[1,6]}
+{"production":"parse_or","input":"x .|| y","expected":"(.|| x y)","regex":false,"version":[1,7]}
+{"production":"parse_and","input":"x && y && z","expected":"(&& x (&& y z))","regex":false,"version":null}
+{"production":"parse_and","input":"x .&& y","expected":"(error (.&& x y))","regex":false,"version":[1,6]}
+{"production":"parse_and","input":"x .&& y","expected":"(.&& x y)","regex":false,"version":[1,7]}
+{"production":"parse_comparison","input":"x <: y","expected":"(<: x y)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x >: y","expected":"(>: x y)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x < y","expected":"(call-i x < y)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x .< y","expected":"(dotcall-i x < y)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x .<: y","expected":"(dotcall-i x <: y)","regex":false,"version":null}
+{"production":"parse_comparison","input":"1.1.∈a","expected":"(dotcall-i 1.1 ∈ a)","regex":false,"version":null}
+{"production":"parse_comparison","input":":. == :.","expected":"(call-i (quote-: .) == (quote-: .))","regex":false,"version":null}
+{"production":"parse_comparison","input":"x < y < z","expected":"(comparison x < y < z)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x == y < z","expected":"(comparison x == y < z)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x .< y .< z","expected":"(comparison x (. <) y (. <) z)","regex":false,"version":null}
+{"production":"parse_comparison","input":"x .< y < z","expected":"(comparison x (. <) y < z)","regex":false,"version":null}
+{"production":"parse_pipe_lt","input":"x <| y <| z","expected":"(call-i x <| (call-i y <| z))","regex":false,"version":null}
+{"production":"parse_pipe_gt","input":"x |> y |> z","expected":"(call-i (call-i x |> y) |> z)","regex":false,"version":null}
+{"production":"parse_pipe_gt","input":"x .|> y","expected":"(dotcall-i x |> y)","regex":false,"version":null}
+{"production":"parse_range","input":"1:2","expected":"(call-i 1 : 2)","regex":false,"version":null}
+{"production":"parse_range","input":"1:2:3","expected":"(call-i 1 : 2 3)","regex":false,"version":null}
+{"production":"parse_range","input":"a:b:c:d:e","expected":"(call-i (call-i a : b c) : d e)","regex":false,"version":null}
+{"production":"parse_range","input":"a :< b","expected":"(call-i a (error : <) b)","regex":false,"version":null}
+{"production":"parse_range","input":"1:\n2","expected":"(call-i 1 : (error))","regex":false,"version":null}
+{"production":"parse_range","input":"a..b","expected":"(call-i a (DotsIdentifier-2) b)","regex":false,"version":null}
+{"production":"parse_range","input":"-1e10..2","expected":"(call-i -1.0e10 (DotsIdentifier-2) 2)","regex":false,"version":null}
+{"production":"parse_range","input":"0x1p3..2","expected":"(call-i 8.0 (DotsIdentifier-2) 2)","regex":false,"version":null}
+{"production":"parse_range","input":"a..+b","expected":"(call-i a (DotsIdentifier-2) (error-t) (call-pre + b))","regex":false,"version":null}
+{"production":"parse_range","input":"a..:b","expected":"(call-i a (DotsIdentifier-2) (quote-: b))","regex":false,"version":null}
+{"production":"parse_range","input":"'a'..'b'","expected":"(call-i (char 'a') (DotsIdentifier-2) (char 'b'))","regex":false,"version":null}
+{"production":"parse_range","input":"a..$b","expected":"(call-i a (DotsIdentifier-2) ($ b))","regex":false,"version":null}
+{"production":"parse_range","input":"a..::b","expected":"(call-i a (DotsIdentifier-2) (::-pre b))","regex":false,"version":null}
+{"production":"parse_range","input":"a … b","expected":"(call-i a … b)","regex":false,"version":null}
+{"production":"parse_range","input":"a .… b","expected":"(dotcall-i a … b)","regex":false,"version":null}
+{"production":"parse_range","input":"[1 :a]","expected":"(hcat 1 (quote-: a))","regex":false,"version":null}
+{"production":"parse_range","input":"[1 2:3 :a]","expected":"(hcat 1 (call-i 2 : 3) (quote-: a))","regex":false,"version":null}
+{"production":"parse_range","input":"x...","expected":"(... x)","regex":false,"version":null}
+{"production":"parse_range","input":"x:y...","expected":"(... (call-i x : y))","regex":false,"version":null}
+{"production":"parse_range","input":"x..y...","expected":"(... (call-i x (DotsIdentifier-2) y))","regex":false,"version":null}
+{"production":"parse_invalid_ops","input":"a--b","expected":"(call-i a (ErrorInvalidOperator) b)","regex":false,"version":null}
+{"production":"parse_expr","input":"a - b - c","expected":"(call-i (call-i a - b) - c)","regex":false,"version":null}
+{"production":"parse_expr","input":"a + b + c","expected":"(call-i a + b c)","regex":false,"version":null}
+{"production":"parse_expr","input":"a +% b +% c","expected":"(call-i a +% b c)","regex":false,"version":[1,14]}
+{"production":"parse_expr","input":"a -% b -% c","expected":"(call-i (call-i a -% b) -% c)","regex":false,"version":[1,14]}
+{"production":"parse_expr","input":"a + b .+ c","expected":"(dotcall-i (call-i a + b) + c)","regex":false,"version":null}
+{"production":"parse_expr","input":"[x +y]","expected":"(hcat x (call-pre + y))","regex":false,"version":null}
+{"production":"parse_expr","input":"[x+y +z]","expected":"(hcat (call-i x + y) (call-pre + z))","regex":false,"version":null}
+{"production":"parse_expr","input":"[x +₁y]","expected":"(vect (call-i x +₁ y))","regex":false,"version":null}
+{"production":"parse_expr","input":"[x+y+z]","expected":"(vect (call-i x + y z))","regex":false,"version":null}
+{"production":"parse_expr","input":"[x+y + z]","expected":"(vect (call-i x + y z))","regex":false,"version":null}
+{"production":"parse_expr","input":"a +₁ b +₁ c","expected":"(call-i (call-i a +₁ b) +₁ c)","regex":false,"version":null}
+{"production":"parse_expr","input":"a .+ b .+ c","expected":"(dotcall-i (dotcall-i a + b) + c)","regex":false,"version":null}
+{"production":"parse_term","input":"a * b * c","expected":"(call-i a * b c)","regex":false,"version":null}
+{"production":"parse_term","input":"a *% b *% c","expected":"(call-i a *% b c)","regex":false,"version":[1,14]}
+{"production":"parse_term","input":"a .* b","expected":"(dotcall-i a * b)","regex":false,"version":null}
+{"production":"parse_term","input":"-2*x","expected":"(call-i -2 * x)","regex":false,"version":null}
+{"production":"parse_rational","input":"x // y // z","expected":"(call-i (call-i x // y) // z)","regex":false,"version":null}
+{"production":"parse_shift","input":"x >> y >> z","expected":"(call-i (call-i x >> y) >> z)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"2x","expected":"(juxtapose 2 x)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"2x","expected":"(juxtapose 2 x)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"2(x)","expected":"(juxtapose 2 (parens x))","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"(2)(3)x","expected":"(juxtapose (parens 2) (parens 3) x)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"(x-1)y","expected":"(juxtapose (parens (call-i x - 1)) y)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"x'y","expected":"(juxtapose (call-post x ') y)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"1√x","expected":"(juxtapose 1 (call-pre √ x))","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"\"a\"\"b\"","expected":"(juxtapose (string \"a\") (error-t) (string \"b\"))","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"\"a\"x","expected":"(juxtapose (string \"a\") (error-t) x)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"\"$y\"x","expected":"(juxtapose (string y) (error-t) x)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"\"a\"begin end","expected":"(juxtapose (string \"a\") (error-t) (block))","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"x.3","expected":"x","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"f(2)2","expected":"(call f 2)","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"x' y","expected":"(call-post x ')","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"x 'y","expected":"x","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"x@y","expected":"x","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"(begin end)x","expected":"(parens (block))","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"2**2","expected":"2","regex":false,"version":null}
+{"production":"parse_juxtapose","input":"2--2","expected":"2","regex":false,"version":null}
+{"production":"parse_unary","input":":T","expected":"(quote-: T)","regex":false,"version":null}
+{"production":"parse_unary","input":"in::T","expected":"(::-i in T)","regex":false,"version":null}
+{"production":"parse_unary","input":"isa::T","expected":"(::-i isa T)","regex":false,"version":null}
+{"production":"parse_unary","input":"-2^x","expected":"(call-pre - (call-i 2 ^ x))","regex":false,"version":null}
+{"production":"parse_unary","input":"-2[1, 3]","expected":"(call-pre - (ref 2 1 3))","regex":false,"version":null}
+{"production":"parse_unary","input":"-2","expected":"-2","regex":false,"version":null}
+{"production":"parse_unary","input":"+2.0","expected":"2.0","regex":false,"version":null}
+{"production":"parse_unary","input":"-1.0f0","expected":"-1.0f0","regex":false,"version":null}
+{"production":"parse_unary","input":"-0xf.0p0","expected":"-15.0","regex":false,"version":null}
+{"production":"parse_unary","input":"+0b10010","expected":"0x12","regex":false,"version":null}
+{"production":"parse_unary","input":"+0o22","expected":"0x12","regex":false,"version":null}
+{"production":"parse_unary","input":"+0x12","expected":"0x12","regex":false,"version":null}
+{"production":"parse_unary","input":"-0b10010","expected":"(call-pre - 0x12)","regex":false,"version":null}
+{"production":"parse_unary","input":"-0o22","expected":"(call-pre - 0x12)","regex":false,"version":null}
+{"production":"parse_unary","input":"-0x12","expected":"(call-pre - 0x12)","regex":false,"version":null}
+{"production":"parse_unary","input":"-1::T","expected":"(::-i -1 T)","regex":false,"version":null}
+{"production":"parse_unary","input":".+","expected":"(. +)","regex":false,"version":null}
+{"production":"parse_unary","input":".+\n","expected":"(. +)","regex":false,"version":null}
+{"production":"parse_unary","input":".+ =","expected":"(. +)","regex":false,"version":null}
+{"production":"parse_unary","input":".+)","expected":"(. +)","regex":false,"version":null}
+{"production":"parse_unary","input":".&","expected":"(. &)","regex":false,"version":null}
+{"production":"parse_unary","input":"+)","expected":"+","regex":false,"version":null}
+{"production":"parse_unary","input":"+{T}(x::T)","expected":"(call (curly + T) (::-i x T))","regex":false,"version":null}
+{"production":"parse_unary","input":"*(x)","expected":"(call * x)","regex":false,"version":null}
+{"production":"parse_unary","input":".*(x)","expected":"(call (. *) x)","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a,b)","expected":"(call + a b)","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a,)","expected":"(call-, + a)","regex":false,"version":null}
+{"production":"parse_unary","input":".+(a,)","expected":"(call-, (. +) a)","regex":false,"version":null}
+{"production":"parse_unary","input":"(.+)(a)","expected":"(call (parens (. +)) a)","regex":false,"version":null}
+{"production":"parse_unary","input":"(.~(a))","expected":"(parens (dotcall-pre ~ (parens a)))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a=1,)","expected":"(call-, + (= a 1))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a...)","expected":"(call + (... a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a;b,c)","expected":"(call + a (parameters b c))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(;a)","expected":"(call + (parameters a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(;;a)","expected":"(call + (parameters) (parameters a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+()","expected":"(call +)","regex":false,"version":null}
+{"production":"parse_unary","input":"+(\n;a)","expected":"(call + (parameters a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(;)","expected":"(call + (parameters))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(\n;\n)","expected":"(call + (parameters))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(\n)","expected":"(call +)","regex":false,"version":null}
+{"production":"parse_unary","input":"+ (a,b)","expected":"(call + (error) a b)","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a,b)^2","expected":"(call-i (call + a b) ^ 2)","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a,b)(x)^2","expected":"(call-i (call (call + a b) x) ^ 2)","regex":false,"version":null}
+{"production":"parse_unary","input":"<:(a,)","expected":"(<:-, a)","regex":false,"version":null}
+{"production":"parse_unary","input":".+(a)","expected":"(dotcall-pre + (parens a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a;b)","expected":"(call-pre + (block-p a b))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(;;)","expected":"(call-pre + (block-p))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(;;)","expected":"(call-pre + (block-p))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a;)","expected":"(call-pre + (block-p a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a;;)","expected":"(call-pre + (block-p a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(\n;\n;\n)","expected":"(call-pre + (block-p))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a=1)","expected":"(call-pre + (parens (= a 1)))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a)^2","expected":"(call-pre + (call-i (parens a) ^ 2))","regex":false,"version":null}
+{"production":"parse_unary","input":".+(a)^2","expected":"(dotcall-pre + (call-i (parens a) ^ 2))","regex":false,"version":null}
+{"production":"parse_unary","input":"+(a)(x,y)^2","expected":"(call-pre + (call-i (call (parens a) x y) ^ 2))","regex":false,"version":null}
+{"production":"parse_unary","input":"<:(a)","expected":"(<:-pre (parens a))","regex":false,"version":null}
+{"production":"parse_unary","input":"+x","expected":"(call-pre + x)","regex":false,"version":null}
+{"production":"parse_unary","input":"√x","expected":"(call-pre √ x)","regex":false,"version":null}
+{"production":"parse_unary","input":".~x","expected":"(dotcall-pre ~ x)","regex":false,"version":null}
+{"production":"parse_unary","input":"-0x1","expected":"(call-pre - 0x01)","regex":false,"version":null}
+{"production":"parse_unary","input":"- 2","expected":"(call-pre - 2)","regex":false,"version":null}
+{"production":"parse_unary","input":".-2","expected":"(dotcall-pre - 2)","regex":false,"version":null}
+{"production":"parse_unary","input":"/x","expected":"(call-pre (error /) x)","regex":false,"version":null}
+{"production":"parse_unary","input":"+₁ x","expected":"(call-pre (error +₁) x)","regex":false,"version":null}
+{"production":"parse_unary","input":".<: x","expected":"(dotcall-pre (error (. <:)) x)","regex":false,"version":null}
+{"production":"parse_unary","input":"?\"str\"","expected":"(call-pre (error ?) (string \"str\"))","regex":false,"version":null}
+{"production":"parse_factor","input":"x^y","expected":"(call-i x ^ y)","regex":false,"version":null}
+{"production":"parse_factor","input":"x^y^z","expected":"(call-i x ^ (call-i y ^ z))","regex":false,"version":null}
+{"production":"parse_factor","input":"x .^ y","expected":"(dotcall-i x ^ y)","regex":false,"version":null}
+{"production":"parse_factor","input":"begin x end::T","expected":"(::-i (block x) T)","regex":false,"version":null}
+{"production":"parse_factor","input":"a::b","expected":"(::-i a b)","regex":false,"version":null}
+{"production":"parse_factor","input":"a::b::c","expected":"(::-i (::-i a b) c)","regex":false,"version":null}
+{"production":"parse_factor","input":"a->b","expected":"(-> (tuple a) b)","regex":false,"version":null}
+{"production":"parse_factor","input":"(a,b)->c","expected":"(-> (tuple-p a b) c)","regex":false,"version":null}
+{"production":"parse_factor","input":"(a;b=1)->c","expected":"(-> (tuple-p a (parameters (= b 1))) c)","regex":false,"version":null}
+{"production":"parse_factor","input":"x::T->c","expected":"(-> (tuple (::-i x T)) c)","regex":false,"version":null}
+{"production":"parse_factor","input":"$a->b","expected":"(-> (tuple ($ a)) b)","regex":false,"version":null}
+{"production":"parse_factor","input":"$(a)->b","expected":"(-> (tuple ($ (parens a))) b)","regex":false,"version":null}
+{"production":"parse_factor","input":"(x where T)->c","expected":"(-> (parens (where x T)) c)","regex":false,"version":null}
+{"production":"parse_factor","input":"((x::T) where T)->c","expected":"(-> (parens (where (parens (::-i x T)) T)) c)","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: )","expected":"<:","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: \n","expected":"<:","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: =","expected":"<:","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<:{T}(x::T)","expected":"(call (curly <: T) (::-i x T))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<:(x::T)","expected":"(<:-pre (parens (::-i x T)))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: x","expected":"(<:-pre x)","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: <: x","expected":"(<:-pre (<:-pre x))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: A where B","expected":"(<:-pre (where A B))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"+ <: A where B","expected":"(where (call-pre + (<:-pre A)) B)","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where \n {T}","expected":"(where x (braces T))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where {T,S}","expected":"(where x (braces T S))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where {T,S,}","expected":"(where x (braces-, T S))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where {T S}","expected":"(where x (bracescat (row T S)))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where {y for y in ys}","expected":"(where x (braces (generator y (iteration (in y ys)))))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where T","expected":"(where x T)","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where \n T","expected":"(where x T)","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"x where T<:S","expected":"(where x (<: T S))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"<: + <: + A","expected":"(<:-pre (call-pre + (<:-pre (call-pre + A))))","regex":false,"version":null}
+{"production":"parse_unary_subtype","input":"* <: A","expected":"(call-pre (error *) (<:-pre A))","regex":false,"version":null}
+{"production":"parse_unary_prefix","input":"&)","expected":"&","regex":false,"version":null}
+{"production":"parse_unary_prefix","input":"$\n","expected":"$","regex":false,"version":null}
+{"production":"parse_unary_prefix","input":"&a","expected":"(& a)","regex":false,"version":null}
+{"production":"parse_unary_prefix","input":"::a","expected":"(::-pre a)","regex":false,"version":null}
+{"production":"parse_unary_prefix","input":"$a","expected":"($ a)","regex":false,"version":null}
+{"production":"parse_unary_prefix","input":"$$a","expected":"($ ($ a))","regex":false,"version":null}
+{"production":"parse_call","input":"f(x)","expected":"(call f x)","regex":false,"version":null}
+{"production":"parse_call","input":"$f(x)","expected":"(call ($ f) x)","regex":false,"version":null}
+{"production":"parse_call","input":".&(x,y)","expected":"(call (. &) x y)","regex":false,"version":null}
+{"production":"parse_call","input":"f(a).g(b)","expected":"(call (. (call f a) g) b)","regex":false,"version":null}
+{"production":"parse_call","input":"$A.@x","expected":"(macrocall (. ($ A) (macro_name x)))","regex":false,"version":null}
+{"production":"parse_call","input":"[f (x)]","expected":"(hcat f (parens x))","regex":false,"version":null}
+{"production":"parse_call","input":"[f x]","expected":"(hcat f x)","regex":false,"version":null}
+{"production":"parse_call","input":"@foo a b","expected":"(macrocall (macro_name foo) a b)","regex":false,"version":null}
+{"production":"parse_call","input":"@foo (x)","expected":"(macrocall (macro_name foo) (parens x))","regex":false,"version":null}
+{"production":"parse_call","input":"@foo (x,y)","expected":"(macrocall (macro_name foo) (tuple-p x y))","regex":false,"version":null}
+{"production":"parse_call","input":"A.@foo a b","expected":"(macrocall (. A (macro_name foo)) a b)","regex":false,"version":null}
+{"production":"parse_call","input":"@A.foo a b","expected":"(macrocall (macro_name (. A foo)) a b)","regex":false,"version":null}
+{"production":"parse_call","input":"[@foo x]","expected":"(vect (macrocall (macro_name foo) x))","regex":false,"version":null}
+{"production":"parse_call","input":"[@foo]","expected":"(vect (macrocall (macro_name foo)))","regex":false,"version":null}
+{"production":"parse_call","input":"@var\"#\" a","expected":"(macrocall (macro_name (var #)) a)","regex":false,"version":null}
+{"production":"parse_call","input":"@(A) x","expected":"(macrocall (macro_name (parens A)) x)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@x y","expected":"(macrocall (. A (macro_name x)) y)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@var\"#\" a","expected":"(macrocall (. A (macro_name (var #))) a)","regex":false,"version":null}
+{"production":"parse_call","input":"@+x y","expected":"(macrocall (macro_name +) x y)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@.x","expected":"(macrocall (. A (macro_name .)) x)","regex":false,"version":null}
+{"production":"parse_call","input":"(@foo a\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"( @foo a\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(\n@foo a\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(\n\n  @foo a\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"( # c\n @foo a\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(#= c\n d =# @foo a\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a # c\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n # c\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo\n # c\n a)","expected":"(parens (macrocall (macro_name foo) a))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\r\n b)","expected":"(parens (macrocall (macro_name foo) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo\n)","expected":"(parens (macrocall (macro_name foo)))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo\n a)","expected":"(parens (macrocall (macro_name foo) a))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n)","expected":"(parens (macrocall (macro_name foo) a))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(A.@foo a\n b)","expected":"(parens (macrocall (. A (macro_name foo)) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(A.B.@foo a\n b)","expected":"(parens (macrocall (. (. A B) (macro_name foo)) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@A.B.foo a\n b)","expected":"(parens (macrocall (macro_name (. (. A B) foo)) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@var\"#\" a\n b)","expected":"(parens (macrocall (macro_name (var #)) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(f(x).@foo a\n b)","expected":"(parens (macrocall (. (call f x) (macro_name foo)) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"($A.@foo a\n b)","expected":"(parens (macrocall (. ($ A) (macro_name foo)) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo(a).@bar x\n y)","expected":"(parens (macrocall (. (macrocall-p (macro_name foo) a) (macro_name bar)) x y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@(A) x\n y)","expected":"(parens (macrocall (macro_name (parens A)) x y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@[x] a\n b)","expected":"(parens (macrocall (macro_name (error (vect x))) a b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n; b)","expected":"(block-p (macrocall (macro_name foo) a) b)","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n y; b)","expected":"(block-p (macrocall (macro_name foo) x y) b)","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n y, z)","expected":"(parens (macrocall (macro_name foo) x (tuple y z)))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n, b)","expected":"(tuple-p (macrocall (macro_name foo) a) b)","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n, b)","expected":"(tuple-p (macrocall (macro_name foo) a) b)","regex":false,"version":[1,13]}
+{"production":"parse_call","input":"(x, # c\n @foo a\n b)","expected":"(tuple-p x (macrocall (macro_name foo) a) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x;\n @foo a\n b)","expected":"(block-p x (macrocall (macro_name foo) a) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x, @foo a\n b)","expected":"(tuple-p x (macrocall (macro_name foo) a) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x, @foo a\n b, c)","expected":"(tuple-p x (macrocall (macro_name foo) a) (error-t b ✘ c))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x,\n @foo a\n b)","expected":"(tuple-p x (macrocall (macro_name foo) a) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(; @foo a\n b)","expected":"(tuple-p (parameters (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo (x, @bar a\n b))","expected":"(parens (macrocall (macro_name foo) (tuple-p x (macrocall (macro_name bar) a) (error-t b))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo \n (@bar \n x))","expected":"(parens (macrocall (macro_name foo) (parens (macrocall (macro_name bar) x))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo function bar()\n @baz \n x \n end)","expected":"(parens (macrocall (macro_name foo) (function (call bar) (block (macrocall (macro_name baz)) x))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x = @foo a\n b)","expected":"(parens (= x (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x -> @foo a\n b)","expected":"(parens (-> (tuple x) (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x + @foo a\n b)","expected":"(parens (call-i x + (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(1 : @foo x\n y)","expected":"(parens (call-i 1 : (macrocall (macro_name foo) x)) (error-t y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(2@foo x\n y)","expected":"(parens (juxtapose 2 (macrocall (macro_name foo) x)) (error-t y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(1 + @foo x\n + 2)","expected":"(parens (call-i 1 + (macrocall (macro_name foo) x) 2))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(1 +\n @foo x\n + 2)","expected":"(parens (call-i 1 + (macrocall (macro_name foo) x) 2))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(-@foo a\n b)","expected":"(parens (call-pre - (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo(a) = @bar b\n c)","expected":"(parens (= (macrocall-p (macro_name foo) a) (macrocall (macro_name bar) b)) (error-t c))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x ? y : @foo a\n b)","expected":"(parens (? x y (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(:@foo a\n b)","expected":"(parens (quote-: (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(x where @foo a\n b)","expected":"(parens (where x (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(return @foo a\n b)","expected":"(parens (return (macrocall (macro_name foo) a)) (error-t b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo(a) + @bar b\n c)","expected":"(parens (call-i (macrocall-p (macro_name foo) a) + (macrocall (macro_name bar) b)) (error-t c))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo @bar x y\n z)","expected":"(parens (macrocall (macro_name foo) (macrocall (macro_name bar) x y) z))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x, @bar a\n b)","expected":"(parens (macrocall (macro_name foo) (tuple x (macrocall (macro_name bar) a)) b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x + @bar a\n b)","expected":"(parens (macrocall (macro_name foo) (call-i x + (macrocall (macro_name bar) a)) b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo [x, @bar a\n b])","expected":"(parens (macrocall (macro_name foo) (vect x (macrocall (macro_name bar) a) (error-t b))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(begin @foo a\n b end)","expected":"(parens (block (macrocall (macro_name foo) a) b))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(f() do x\n @foo a\n b\n end)","expected":"(parens (call f (do (tuple x) (block (macrocall (macro_name foo) a) b))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n - y)","expected":"(parens (call-i (macrocall (macro_name foo) x) - y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n -y)","expected":"(parens (call-i (macrocall (macro_name foo) x) - y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n :y)","expected":"(parens (call-i (macrocall (macro_name foo) x) : y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n $y)","expected":"(parens (call-i (macrocall (macro_name foo) x) $ y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n &y)","expected":"(parens (call-i (macrocall (macro_name foo) x) & y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n where T)","expected":"(parens (where (macrocall (macro_name foo) x) T))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n in y)","expected":"(parens (call-i (macrocall (macro_name foo) x) in y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n ::T)","expected":"(parens (::-i (macrocall (macro_name foo) x) T))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n <: T)","expected":"(parens (<: (macrocall (macro_name foo) x) T))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n = y)","expected":"(parens (= (macrocall (macro_name foo) x) y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n ? y : z)","expected":"(parens (? (macrocall (macro_name foo) x) y z))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n ...)","expected":"(parens (... (macrocall (macro_name foo) x)))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n .y)","expected":"(parens (. (macrocall (macro_name foo) x) (error-t) y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo 1:\n2)","expected":"(parens (macrocall (macro_name foo) (call-i 1 : (error)) 2))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n 'c')","expected":"(parens (macrocall (macro_name foo) x (char 'c')))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n @bar y)","expected":"(parens (macrocall (macro_name foo) x (macrocall (macro_name bar) y)))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n [1])","expected":"(parens (macrocall (macro_name foo) x (vect 1)))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n \"s\")","expected":"(parens (macrocall (macro_name foo) x (string \"s\")))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo +\n x)","expected":"(parens (macrocall (macro_name foo) + x))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo x\n for i in xs)","expected":"(parens (generator (macrocall (macro_name foo) x) (iteration (in i xs))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@doc x\n for i in xs)","expected":"(parens (macrocall (macro_name doc) x (for (iteration (in i xs)) (block (error)) (error-t))))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@doc x\n\ny)","expected":"(parens (macrocall (macro_name doc) x y))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@time\n for i in 1:3 end)","expected":"(parens (generator (macrocall (macro_name time)) (iteration (in i (call-i 1 : 3)))) (error-t))","regex":false,"version":[1,14]}
+{"production":"parse_call","input":"(@foo a\n b)","expected":"(parens (macrocall (macro_name foo) a) (error-t b))","regex":false,"version":[1,13]}
+{"production":"parse_call","input":"(@foo a\n b\n c)","expected":"(parens (macrocall (macro_name foo) a) (error-t b c))","regex":false,"version":[1,13]}
+{"production":"parse_call","input":"(@doc x\n y)","expected":"(parens (macrocall (macro_name doc) x y))","regex":false,"version":[1,13]}
+{"production":"parse_call","input":"@! x","expected":"(macrocall (macro_name !) x)","regex":false,"version":null}
+{"production":"parse_call","input":"@.. x","expected":"(macrocall (macro_name ..) x)","regex":false,"version":null}
+{"production":"parse_call","input":"@$ y","expected":"(macrocall (macro_name $) y)","regex":false,"version":null}
+{"production":"parse_call","input":"@[x] y z","expected":"(macrocall (macro_name (error (vect x))) y z)","regex":false,"version":null}
+{"production":"parse_call","input":"@doc x\ny","expected":"(macrocall (macro_name doc) x y)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@doc x\ny","expected":"(macrocall (. A (macro_name doc)) x y)","regex":false,"version":null}
+{"production":"parse_call","input":"@A.doc x\ny","expected":"(macrocall (macro_name (. A doc)) x y)","regex":false,"version":null}
+{"production":"parse_call","input":"@doc x y\nz","expected":"(macrocall (macro_name doc) x y)","regex":false,"version":null}
+{"production":"parse_call","input":"@doc x\n\ny","expected":"(macrocall (macro_name doc) x)","regex":false,"version":null}
+{"production":"parse_call","input":"@doc x\nend","expected":"(macrocall (macro_name doc) x)","regex":false,"version":null}
+{"production":"parse_call","input":"f(a,b)","expected":"(call f a b)","regex":false,"version":null}
+{"production":"parse_call","input":"f(a,)","expected":"(call-, f a)","regex":false,"version":null}
+{"production":"parse_call","input":"f(a=1; b=2)","expected":"(call f (= a 1) (parameters (= b 2)))","regex":false,"version":null}
+{"production":"parse_call","input":"f(a; b; c)","expected":"(call f a (parameters b) (parameters c))","regex":false,"version":null}
+{"production":"parse_call","input":"(a=1)()","expected":"(call (parens (= a 1)))","regex":false,"version":null}
+{"production":"parse_call","input":"f (a)","expected":"(call f (error-t) a)","regex":false,"version":null}
+{"production":"parse_call","input":"@x(a, b)","expected":"(macrocall-p (macro_name x) a b)","regex":false,"version":null}
+{"production":"parse_call","input":"@x(a, b,)","expected":"(macrocall-p-, (macro_name x) a b)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@x(y)","expected":"(macrocall-p (. A (macro_name x)) y)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@x(y).z","expected":"(. (macrocall-p (. A (macro_name x)) y) z)","regex":false,"version":null}
+{"production":"parse_call","input":"f(y for x = xs; a)","expected":"(call f (generator y (iteration (in x xs))) (parameters a))","regex":false,"version":null}
+{"production":"parse_call","input":"f() do\nend","expected":"(call f (do (tuple) (block)))","regex":false,"version":null}
+{"production":"parse_call","input":"f() do ; body end","expected":"(call f (do (tuple) (block body)))","regex":false,"version":null}
+{"production":"parse_call","input":"f() do x, y\n body end","expected":"(call f (do (tuple x y) (block body)))","regex":false,"version":null}
+{"production":"parse_call","input":"f(x) do y body end","expected":"(call f x (do (tuple y) (block body)))","regex":false,"version":null}
+{"production":"parse_call","input":"@f(x) do y body end","expected":"(macrocall-p (macro_name f) x (do (tuple y) (block body)))","regex":false,"version":null}
+{"production":"parse_call","input":"@S[a,b]","expected":"(macrocall (macro_name S) (vect a b))","regex":false,"version":null}
+{"production":"parse_call","input":"@S[a b]","expected":"(macrocall (macro_name S) (hcat a b))","regex":false,"version":null}
+{"production":"parse_call","input":"@S[a; b]","expected":"(macrocall (macro_name S) (vcat a b))","regex":false,"version":null}
+{"production":"parse_call","input":"A.@S[a]","expected":"(macrocall (. A (macro_name S)) (vect a))","regex":false,"version":null}
+{"production":"parse_call","input":"@S[a].b","expected":"(. (macrocall (macro_name S) (vect a)) b)","regex":false,"version":null}
+{"production":"parse_call","input":"@S[a ;; b]","expected":"(macrocall (macro_name S) (ncat-2 a b))","regex":false,"version":[1,7]}
+{"production":"parse_call","input":"@S[a ;; b]","expected":"(macrocall (macro_name S) (error (ncat-2 a b)))","regex":false,"version":[1,6]}
+{"production":"parse_call","input":"a[i]","expected":"(ref a i)","regex":false,"version":null}
+{"production":"parse_call","input":"a [i]","expected":"(ref a (error-t) i)","regex":false,"version":null}
+{"production":"parse_call","input":"a[i,j]","expected":"(ref a i j)","regex":false,"version":null}
+{"production":"parse_call","input":"(a=1)[]","expected":"(ref (parens (= a 1)))","regex":false,"version":null}
+{"production":"parse_call","input":"a[end]","expected":"(ref a end)","regex":false,"version":null}
+{"production":"parse_call","input":"a[begin]","expected":"(ref a begin)","regex":false,"version":null}
+{"production":"parse_call","input":"a[:(end)]","expected":"(typed_hcat a (quote-: (parens (error-t))) (error-t))","regex":false,"version":null}
+{"production":"parse_call","input":"T[x   y]","expected":"(typed_hcat T x y)","regex":false,"version":null}
+{"production":"parse_call","input":"T[x ; y]","expected":"(typed_vcat T x y)","regex":false,"version":null}
+{"production":"parse_call","input":"T[a b; c d]","expected":"(typed_vcat T (row a b) (row c d))","regex":false,"version":null}
+{"production":"parse_call","input":"T[x for x in xs]","expected":"(typed_comprehension T (generator x (iteration (in x xs))))","regex":false,"version":null}
+{"production":"parse_call","input":"T[a ; b ;; c ; d]","expected":"(typed_ncat-2 T (nrow-1 a b) (nrow-1 c d))","regex":false,"version":[1,8]}
+{"production":"parse_call","input":"A.B.@x","expected":"(macrocall (. (. A B) (macro_name x)))","regex":false,"version":null}
+{"production":"parse_call","input":"@A.B.x","expected":"(macrocall (macro_name (. (. A B) x)))","regex":false,"version":null}
+{"production":"parse_call","input":"A.@B.x","expected":"(macrocall (. (. A (error-t) B) (macro_name (error-t) x)))","regex":false,"version":null}
+{"production":"parse_call","input":"@M.(x)","expected":"(macrocall (dotcall (macro_name M) (error-t) x))","regex":false,"version":null}
+{"production":"parse_call","input":"f.(a,b)","expected":"(dotcall f a b)","regex":false,"version":null}
+{"production":"parse_call","input":"f.(a,b,)","expected":"(dotcall-, f a b)","regex":false,"version":null}
+{"production":"parse_call","input":"f.(a=1; b=2)","expected":"(dotcall f (= a 1) (parameters (= b 2)))","regex":false,"version":null}
+{"production":"parse_call","input":"(a=1).()","expected":"(dotcall (parens (= a 1)))","regex":false,"version":null}
+{"production":"parse_call","input":"f. (x)","expected":"(dotcall f (error-t) x)","regex":false,"version":null}
+{"production":"parse_call","input":"A.:+","expected":"(. A (quote-: +))","regex":false,"version":null}
+{"production":"parse_call","input":"A.:.+","expected":"(. A (quote-: (. +)))","regex":false,"version":null}
+{"production":"parse_call","input":"A.: +","expected":"(. A (quote-: (error-t) +))","regex":false,"version":null}
+{"production":"parse_call","input":"f.$x","expected":"(. f ($ x))","regex":false,"version":null}
+{"production":"parse_call","input":"f.$(x+y)","expected":"(. f ($ (parens (call-i x + y))))","regex":false,"version":null}
+{"production":"parse_call","input":"A.$B.@x","expected":"(macrocall (. (. A ($ B)) (macro_name x)))","regex":false,"version":null}
+{"production":"parse_call","input":"@A.$x a","expected":"(macrocall (macro_name (. A (error x))) a)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@x","expected":"(macrocall (. A (macro_name x)))","regex":false,"version":null}
+{"production":"parse_call","input":"A.@x a","expected":"(macrocall (. A (macro_name x)) a)","regex":false,"version":null}
+{"production":"parse_call","input":"@A.B.@x a","expected":"(macrocall (macro_name (. (. A B) (error-t) x)) a)","regex":false,"version":null}
+{"production":"parse_call","input":"f.[x]","expected":"(error f x)","regex":false,"version":null}
+{"production":"parse_call","input":"f.{x}","expected":"(error f x)","regex":false,"version":null}
+{"production":"parse_call","input":"f.'","expected":"(dotcall-post f (error '))","regex":false,"version":null}
+{"production":"parse_call","input":"f.x.y","expected":"(. (. f x) y)","regex":false,"version":null}
+{"production":"parse_call","input":"x .y","expected":"(. x (error-t) y)","regex":false,"version":null}
+{"production":"parse_call","input":"x.?","expected":"(. x ?)","regex":false,"version":null}
+{"production":"parse_call","input":"x.in","expected":"(. x in)","regex":false,"version":null}
+{"production":"parse_call","input":"f'","expected":"(call-post f ')","regex":false,"version":null}
+{"production":"parse_call","input":"f'ᵀ","expected":"(call-post f 'ᵀ)","regex":false,"version":null}
+{"production":"parse_call","input":"S {a}","expected":"(curly S (error-t) a)","regex":false,"version":null}
+{"production":"parse_call","input":"A.@S{a}","expected":"(macrocall (. A (macro_name S)) (braces a))","regex":false,"version":null}
+{"production":"parse_call","input":"@S{a,b}","expected":"(macrocall (macro_name S) (braces a b))","regex":false,"version":null}
+{"production":"parse_call","input":"A.@S{a}","expected":"(macrocall (. A (macro_name S)) (braces a))","regex":false,"version":null}
+{"production":"parse_call","input":"@S{a}.b","expected":"(. (macrocall (macro_name S) (braces a)) b)","regex":false,"version":null}
+{"production":"parse_call","input":"@a[b][c]","expected":"(ref (macrocall (macro_name a) (vect b)) c)","regex":false,"version":null}
+{"production":"parse_call","input":"@a{b}{c}","expected":"(curly (macrocall (macro_name a) (braces b)) c)","regex":false,"version":null}
+{"production":"parse_call","input":"@a[b]{c}","expected":"(curly (macrocall (macro_name a) (vect b)) c)","regex":false,"version":null}
+{"production":"parse_call","input":"@a{b}[c]","expected":"(ref (macrocall (macro_name a) (braces b)) c)","regex":false,"version":null}
+{"production":"parse_call","input":"S{a,b}","expected":"(curly S a b)","regex":false,"version":null}
+{"production":"parse_call","input":"T{y for x = xs; a}","expected":"(curly T (generator y (iteration (in x xs))) (parameters a))","regex":false,"version":null}
+{"production":"parse_call","input":"x\"str\"","expected":"(macrocall @x_str (string-r \"str\"))","regex":false,"version":null}
+{"production":"parse_call","input":"x`str`","expected":"(macrocall @x_cmd (cmdstring-r \"str\"))","regex":false,"version":null}
+{"production":"parse_call","input":"x\"\"","expected":"(macrocall @x_str (string-r \"\"))","regex":false,"version":null}
+{"production":"parse_call","input":"x``","expected":"(macrocall @x_cmd (cmdstring-r \"\"))","regex":false,"version":null}
+{"production":"parse_call","input":"in\"str\"","expected":"(macrocall @in_str (string-r \"str\"))","regex":false,"version":null}
+{"production":"parse_call","input":"outer\"str\"","expected":"(macrocall @outer_str (string-r \"str\"))","regex":false,"version":null}
+{"production":"parse_call","input":"A.x\"str\"","expected":"(macrocall (. A @x_str) (string-r \"str\"))","regex":false,"version":null}
+{"production":"parse_call","input":"A.x`str`","expected":"(macrocall (. A @x_cmd) (cmdstring-r \"str\"))","regex":false,"version":null}
+{"production":"parse_call","input":"r\"\"\"\nx\"\"\"","expected":"(macrocall @r_str (string-s-r \"x\"))","regex":false,"version":null}
+{"production":"parse_call","input":"r\"\"\"\n x\n y\"\"\"","expected":"(macrocall @r_str (string-s-r \"x\\n\" \"y\"))","regex":false,"version":null}
+{"production":"parse_call","input":"r\"\"\"\n x\\\n y\"\"\"","expected":"(macrocall @r_str (string-s-r \"x\\\\\\n\" \"y\"))","regex":false,"version":null}
+{"production":"parse_call","input":"x\"s\"y","expected":"(macrocall @x_str (string-r \"s\") \"y\")","regex":false,"version":null}
+{"production":"parse_call","input":"x\"s\"end","expected":"(macrocall @x_str (string-r \"s\") \"end\")","regex":false,"version":null}
+{"production":"parse_call","input":"x\"s\"in","expected":"(macrocall @x_str (string-r \"s\") \"in\")","regex":false,"version":null}
+{"production":"parse_call","input":"x\"s\"2","expected":"(macrocall @x_str (string-r \"s\") 2)","regex":false,"version":null}
+{"production":"parse_call","input":"x\"s\"10.0","expected":"(macrocall @x_str (string-r \"s\") 10.0)","regex":false,"version":null}
+{"production":"parse_call","input":"x`s`y","expected":"(macrocall @x_cmd (cmdstring-r \"s\") \"y\")","regex":false,"version":null}
+{"production":"parse_call","input":"x`s`end","expected":"(macrocall @x_cmd (cmdstring-r \"s\") \"end\")","regex":false,"version":null}
+{"production":"parse_call","input":"x`s`in","expected":"(macrocall @x_cmd (cmdstring-r \"s\") \"in\")","regex":false,"version":null}
+{"production":"parse_call","input":"x`s`2","expected":"(macrocall @x_cmd (cmdstring-r \"s\") 2)","regex":false,"version":null}
+{"production":"parse_call","input":"x`s`10.0","expected":"(macrocall @x_cmd (cmdstring-r \"s\") 10.0)","regex":false,"version":null}
+{"production":"parse_resword","input":"begin f() where T = x end","expected":"(block (function-= (where (call f) T) x))","regex":false,"version":null}
+{"production":"parse_resword","input":"begin end","expected":"(block)","regex":false,"version":null}
+{"production":"parse_resword","input":"begin a ; b end","expected":"(block a b)","regex":false,"version":null}
+{"production":"parse_resword","input":"begin\na\nb\nend","expected":"(block a b)","regex":false,"version":null}
+{"production":"parse_resword","input":"quote end","expected":"(quote (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"quote body end","expected":"(quote (block body))","regex":false,"version":null}
+{"production":"parse_resword","input":"while cond body end","expected":"(while cond (block body))","regex":false,"version":null}
+{"production":"parse_resword","input":"while x < y \n a \n b \n end","expected":"(while (call-i x < y) (block a b))","regex":false,"version":null}
+{"production":"parse_resword","input":"for x in xs end","expected":"(for (iteration (in x xs)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"for x in xs, y in ys \n a \n end","expected":"(for (iteration (in x xs) (in y ys)) (block a))","regex":false,"version":null}
+{"production":"parse_resword","input":"let x=1\n end","expected":"(let (block (= x 1)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let x=1 ; end","expected":"(let (block (= x 1)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let x ; end","expected":"(let (block x) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let x::1 ; end","expected":"(let (block (::-i x 1)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let x=1,y=2 end","expected":"(let (block (= x 1) (= y 2)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let x+=1 ; end","expected":"(let (block (op= x + 1)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let ; end","expected":"(let (block) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"let ; body end","expected":"(let (block) (block body))","regex":false,"version":null}
+{"production":"parse_resword","input":"let\na\nb\nend","expected":"(let (block) (block a b))","regex":false,"version":null}
+{"production":"parse_resword","input":"abstract type A end","expected":"(abstract A)","regex":false,"version":null}
+{"production":"parse_resword","input":"abstract type A ; end","expected":"(abstract A)","regex":false,"version":null}
+{"production":"parse_resword","input":"abstract type \n\n A \n\n end","expected":"(abstract A)","regex":false,"version":null}
+{"production":"parse_resword","input":"abstract type A <: B end","expected":"(abstract (<: A B))","regex":false,"version":null}
+{"production":"parse_resword","input":"abstract type A <: B{T,S} end","expected":"(abstract (<: A (curly B T S)))","regex":false,"version":null}
+{"production":"parse_resword","input":"abstract type A < B end","expected":"(abstract (call-i A < B))","regex":false,"version":null}
+{"production":"parse_resword","input":"primitive type A 32 end","expected":"(primitive A 32)","regex":false,"version":null}
+{"production":"parse_resword","input":"primitive type A 32 ; end","expected":"(primitive A 32)","regex":false,"version":null}
+{"production":"parse_resword","input":"primitive type A $N end","expected":"(primitive A ($ N))","regex":false,"version":null}
+{"production":"parse_resword","input":"primitive type A <: B \n 8 \n end","expected":"(primitive (<: A B) 8)","regex":false,"version":null}
+{"production":"parse_resword","input":"struct A <: B \n a::X \n end","expected":"(struct (<: A B) (block (::-i a X)))","regex":false,"version":null}
+{"production":"parse_resword","input":"struct A \n a \n b \n end","expected":"(struct A (block a b))","regex":false,"version":null}
+{"production":"parse_resword","input":"struct A \n \"doca\" \n a \n \"docb\" \n b \n end","expected":"(struct A (block (doc (string \"doca\") a) (doc (string \"docb\") b)))","regex":false,"version":null}
+{"production":"parse_resword","input":"mutable struct A end","expected":"(struct-mut A (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"struct A const a end","expected":"(struct A (block (const a)))","regex":false,"version":[1,8]}
+{"production":"parse_resword","input":"struct A const a end","expected":"(struct A (block (error (const a))))","regex":false,"version":[1,7]}
+{"production":"parse_resword","input":"struct A end","expected":"(struct A (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"struct try end","expected":"(struct (error try) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"typegroup struct A end end","expected":"(typegroup (block (struct A (block))))","regex":false,"version":[1,14]}
+{"production":"parse_resword","input":"typegroup\nstruct A\na::Int\nend\nend","expected":"(typegroup (block (struct A (block (::-i a Int)))))","regex":false,"version":[1,14]}
+{"production":"parse_resword","input":"typegroup\nstruct A end\nstruct B end\nend","expected":"(typegroup (block (struct A (block)) (struct B (block))))","regex":false,"version":[1,14]}
+{"production":"parse_resword","input":"typegroup struct A end end","expected":"(error (typegroup (block (struct A (block)))))","regex":false,"version":[1,13]}
+{"production":"parse_resword","input":"module A end","expected":"(module A (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"baremodule A end","expected":"(module-bare A (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"module do \n end","expected":"(module (error do) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"module $A end","expected":"(module ($ A) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"module A \n a \n b \n end","expected":"(module A (block a b))","regex":false,"version":null}
+{"production":"parse_resword","input":"module A \n \"x\"\na\n end","expected":"(module A (block (doc (string \"x\") a)))","regex":false,"version":null}
+{"production":"parse_resword","input":"export a","expected":"(export a)","regex":false,"version":null}
+{"production":"parse_resword","input":"export @a","expected":"(export (macro_name a))","regex":false,"version":null}
+{"production":"parse_resword","input":"export @var\"'\"","expected":"(export (macro_name (var ')))","regex":false,"version":null}
+{"production":"parse_resword","input":"export a, \n @b","expected":"(export a (macro_name b))","regex":false,"version":null}
+{"production":"parse_resword","input":"export +, ==","expected":"(export + ==)","regex":false,"version":null}
+{"production":"parse_resword","input":"export \n a","expected":"(export a)","regex":false,"version":null}
+{"production":"parse_resword","input":"export $a, $(a*b)","expected":"(export ($ a) ($ (parens (call-i a * b))))","regex":false,"version":null}
+{"production":"parse_resword","input":"export (x::T)","expected":"(export (error (parens (::-i x T))))","regex":false,"version":null}
+{"production":"parse_resword","input":"export outer","expected":"(export outer)","regex":false,"version":null}
+{"production":"parse_resword","input":"export ($f)","expected":"(export (parens ($ f)))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a xx elseif b yy else zz end","expected":"(if a (block xx) (elseif b (block yy) (block zz)))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if end","expected":"(if (error) (block))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if \n end","expected":"(if (error) (block))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a end","expected":"(if a (block))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a xx end","expected":"(if a (block xx))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a \n\n xx \n\n end","expected":"(if a (block xx))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a xx elseif b yy end","expected":"(if a (block xx) (elseif b (block yy)))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a xx else if b yy end","expected":"(if a (block xx) (error-t) (elseif b (block yy)))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if a xx else yy end","expected":"(if a (block xx) (block yy))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if true; x ? true elseif true end","expected":"(if true (block (if x true (error-t) (error-t))) (elseif true (block)))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if true; x ? true end","expected":"(if true (block (if x true (error-t) (error-t))))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if true; x ? true\nend","expected":"(if true (block (if x true (error-t) (error-t))))","regex":false,"version":null}
+{"production":"parse_if_elseif","input":"if true; x ? true : elseif true end","expected":"(if true (block (if x true (error-t))) (elseif true (block)))","regex":false,"version":null}
+{"production":"parse_resword","input":"global x","expected":"(global x)","regex":false,"version":null}
+{"production":"parse_resword","input":"local x","expected":"(local x)","regex":false,"version":null}
+{"production":"parse_resword","input":"global x,y","expected":"(global x y)","regex":false,"version":null}
+{"production":"parse_resword","input":"global const x = 1","expected":"(global (const (= x 1)))","regex":false,"version":null}
+{"production":"parse_resword","input":"local const x = 1","expected":"(local (const (= x 1)))","regex":false,"version":null}
+{"production":"parse_resword","input":"const global x = 1","expected":"(const (global (= x 1)))","regex":false,"version":null}
+{"production":"parse_resword","input":"const local x = 1","expected":"(const (local (= x 1)))","regex":false,"version":null}
+{"production":"parse_resword","input":"const x,y = 1,2","expected":"(const (= (tuple x y) (tuple 1 2)))","regex":false,"version":null}
+{"production":"parse_resword","input":"const x = 1","expected":"(const (= x 1))","regex":false,"version":null}
+{"production":"parse_resword","input":"const x .= 1","expected":"(error (const (.= x 1)))","regex":false,"version":null}
+{"production":"parse_resword","input":"global x ~ 1","expected":"(global (call-i x ~ 1))","regex":false,"version":null}
+{"production":"parse_resword","input":"global x += 1","expected":"(global (op= x + 1))","regex":false,"version":null}
+{"production":"parse_resword","input":"const x","expected":"(error (const x))","regex":false,"version":null}
+{"production":"parse_resword","input":"global const x","expected":"(global (error (const x)))","regex":false,"version":null}
+{"production":"parse_resword","input":"const global x","expected":"(error (const (global x)))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro while(ex) end","expected":"(macro (call (error while) ex) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro f()     end","expected":"(macro (call f) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro (:)(ex) end","expected":"(macro (call (parens :) ex) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro (type)(ex) end","expected":"(macro (call (parens type) ex) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro $f()    end","expected":"(macro (call ($ f)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro ($f)()  end","expected":"(macro (call (parens ($ f))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x) body end","expected":"(function (tuple-p x) (block body))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x)\n    body\nend","expected":"(function (tuple-p x) (block body))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x)\n() end","expected":"(function (tuple-p x) (block (tuple-p)))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x,y) end","expected":"(function (tuple-p x y) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x,y,) end","expected":"(function (tuple-p-, x y) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x=1) end","expected":"(function (tuple-p (= x 1)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (;x=1) end","expected":"(function (tuple-p (parameters (= x 1))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f(x),) end","expected":"(function (tuple-p-, (call f x)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f(x);) end","expected":"(function (tuple-p (call f x) (parameters)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f(x); y) end","expected":"(function (tuple-p (call f x) (parameters y)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (@f(x);) end","expected":"(function (tuple-p (macrocall-p (macro_name f) x) (parameters)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (@f(x)...) end","expected":"(function (tuple-p (... (macrocall-p (macro_name f) x))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (@f(x)) end","expected":"(function (error (tuple-p (macrocall-p (macro_name f) x))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function ($f) end","expected":"(function (error (tuple-p ($ f))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function ()(x) end","expected":"(function (call (tuple-p) x) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (A).f() end","expected":"(function (call (. (parens A) f)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (:)() end","expected":"(function (call (parens :)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x::T)() end","expected":"(function (call (parens (::-i x T))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (::g(x))() end","expected":"(function (call (parens (::-pre (call g x)))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f::T{g(i)})() end","expected":"(function (call (parens (::-i f (curly T (call g i))))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (::T)() end","expected":"(function (call (parens (::-pre T))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        ::T\n        )() end","expected":"(function (call (parens (::-pre T))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        x::T\n        )() end","expected":"(function (call (parens (::-i x T))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        f\n        )() end","expected":"(function (call (parens f)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        A\n        ).f() end","expected":"(function (call (. (parens A) f)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        ::T\n        )(x, y) end","expected":"(function (call (parens (::-pre T)) x y) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        f::T{g(i)}\n        )() end","expected":"(function (call (parens (::-i f (curly T (call g i))))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (\n        x, y\n        ) x + y end","expected":"(function (tuple-p x y) (block (call-i x + y)))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (:*=(f))() end","expected":"(function (call (parens (call (quote-: (op= *)) f))) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function begin() end","expected":"(function (call (error begin)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f() end","expected":"(function (call f) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function type() end","expected":"(function (call type) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function \n f() end","expected":"(function (call f) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function $f() end","expected":"(function (call ($ f)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (::Type{T})(x) end","expected":"(function (call (parens (::-pre (curly Type T))) x) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f end","expected":"(function f)","regex":false,"version":null}
+{"production":"parse_resword","input":"function f \n\n end","expected":"(function f)","regex":false,"version":null}
+{"production":"parse_resword","input":"function $f end","expected":"(function ($ f))","regex":false,"version":null}
+{"production":"parse_resword","input":"function var\".\" end","expected":"(function (var .))","regex":false,"version":null}
+{"production":"parse_resword","input":"macro f end","expected":"(macro f)","regex":false,"version":null}
+{"production":"parse_resword","input":"function f(x,y) end","expected":"(function (call f x y) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f{T}() end","expected":"(function (call (curly f T)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function A.f()   end","expected":"(function (call (. A f)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f body end","expected":"(function (error f) (block body))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f()::T    end","expected":"(function (::-i (call f) T) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f()::g(T) end","expected":"(function (::-i (call f) (call g T)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f() where {T} end","expected":"(function (where (call f) (braces T)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f() where T   end","expected":"(function (where (call f) T) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f()::S where T end","expected":"(function (where (::-i (call f) S) T) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f() where T) end","expected":"(function (parens (where (call f) T)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f()) where T end","expected":"(function (where (parens (call f)) T) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f() where T) where U end","expected":"(function (where (parens (where (call f) T)) U) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (f()::S) end","expected":"(function (parens (::-i (call f) S)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function ((f()::S) where T) end","expected":"(function (parens (where (parens (::-i (call f) S)) T)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function (x*y ) end","expected":"(function (parens (call-i x * y)) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f() \n a \n b end","expected":"(function (call f) (block a b))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f() \n function (;x=1) end \n end","expected":"(function (call f) (block (function (tuple-p (parameters (= x 1))) (block))))","regex":false,"version":null}
+{"production":"parse_resword","input":"function f() end","expected":"(function (call f) (block))","regex":false,"version":null}
+{"production":"parse_resword","input":"function @callmemacro(a::Int) \n 1 \n end","expected":"(function (macrocall-p (macro_name callmemacro) (::-i a Int)) (block 1))","regex":false,"version":[1,12]}
+{"production":"parse_resword","input":"function @callmemacro(a::T, b::T) where T <: Int64\n3\nend","expected":"(function (where (macrocall-p (macro_name callmemacro) (::-i a T) (::-i b T)) (<: T Int64)) (block 3))","regex":false,"version":[1,12]}
+{"production":"parse_resword","input":"function @callmemacro(a::Int, b::Int, c::Int)::Float64\n4\nend","expected":"(function (::-i (macrocall-p (macro_name callmemacro) (::-i a Int) (::-i b Int) (::-i c Int)) Float64) (block 4))","regex":false,"version":[1,12]}
+{"production":"parse_resword","input":"function @f()() end","expected":"(function (call (macrocall-p (macro_name f))) (block))","regex":false,"version":[1,12]}
+{"production":"parse_resword","input":"function","expected":"(function (error (error)) (block (error)) (error-t))","regex":false,"version":null}
+{"production":"parse_try","input":"try \n x \n catch e \n y \n finally \n z end","expected":"(try (block x) (catch e (block y)) (finally (block z)))","regex":false,"version":null}
+{"production":"parse_try","input":"try \n x \n catch e \n y \n else z finally \n w end","expected":"(try (block x) (catch e (block y)) (else (block z)) (finally (block w)))","regex":false,"version":[1,8]}
+{"production":"parse_try","input":"try x catch end","expected":"(try (block x) (catch □ (block)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x catch ; y end","expected":"(try (block x) (catch □ (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x catch \n y end","expected":"(try (block x) (catch □ (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x catch e y end","expected":"(try (block x) (catch e (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x catch $e y end","expected":"(try (block x) (catch ($ e) (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x catch var\"#\" y end","expected":"(try (block x) (catch (var #) (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x catch e+3 y end","expected":"(try (block x) (catch (error (call-i e + 3)) (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x finally y end","expected":"(try (block x) (finally (block y)))","regex":false,"version":null}
+{"production":"parse_try","input":"try catch ; else end","expected":"(try (block) (catch □ (block)) (else (block)))","regex":false,"version":[1,8]}
+{"production":"parse_try","input":"try else x finally y end","expected":"(try (block) (else (error (block x))) (finally (block y)))","regex":false,"version":[1,8]}
+{"production":"parse_try","input":"try catch ; else end","expected":"(try (block) (catch □ (block)) (else (error (block))))","regex":false,"version":[1,7]}
+{"production":"parse_try","input":"try x finally y catch e z end","expected":"(try (block x) (finally (block y)) (catch e (block z)))","regex":false,"version":null}
+{"production":"parse_try","input":"try x end","expected":"(try (block x) (error-t))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A as B: x","expected":"(import (: (error (as (importpath A) B)) (importpath x)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A, y","expected":"(import (importpath A) (importpath y))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A: +, ==","expected":"(import (: (importpath A) (importpath +) (importpath ==)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A: x, y","expected":"(import (: (importpath A) (importpath x) (importpath y)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A: x, B: y","expected":"(import (: (importpath A) (importpath x) (importpath B) (error-t (importpath y))))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A: x","expected":"(import (: (importpath A) (importpath x)))","regex":false,"version":null}
+{"production":"parse_imports","input":"using  A","expected":"(using (importpath A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A","expected":"(import (importpath A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A: x, y","expected":"(import (: (importpath A) (importpath x) (importpath y)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A as B","expected":"(import (as (importpath A) B))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A: x as y","expected":"(import (: (importpath A) (as (importpath x) y)))","regex":false,"version":null}
+{"production":"parse_imports","input":"using  A: x as y","expected":"(using (: (importpath A) (as (importpath x) y)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A as B","expected":"(import (error (as (importpath A) B)))","regex":false,"version":[1,5]}
+{"production":"parse_imports","input":"using A as B","expected":"(using (error (as (importpath A) B)))","regex":false,"version":null}
+{"production":"parse_imports","input":"using A, B as C","expected":"(using (importpath A) (error (as (importpath B) C)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import .A","expected":"(import (importpath . A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import ..A","expected":"(import (importpath . . A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import ...A","expected":"(import (importpath . . . A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import ....A","expected":"(import (importpath . . . . A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import . .A","expected":"(import (importpath . . A))","regex":false,"version":null}
+{"production":"parse_imports","input":"import .⋆","expected":"(import (importpath . ⋆))","regex":false,"version":null}
+{"production":"parse_imports","input":"import @x","expected":"(import (importpath (macro_name x)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import $A","expected":"(import (importpath ($ A)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import $A.@x","expected":"(import (importpath ($ A) (macro_name x)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.B","expected":"(import (importpath A B))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.B.C","expected":"(import (importpath A B C))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.:+","expected":"(import (importpath A (quote-: +)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.(:+)","expected":"(import (importpath A (parens (quote-: +))))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.:(+)","expected":"(import (importpath A (quote-: (parens +))))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.==","expected":"(import (importpath A ==))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A.⋆.f","expected":"(import (importpath A ⋆ f))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A...","expected":"(import (importpath A (DotsIdentifier-2)))","regex":false,"version":null}
+{"production":"parse_imports","input":"import A; B","expected":"(import (importpath A))","regex":false,"version":null}
+{"production":"parse_imports","input":"using :A","expected":"(using (importpath (error (quote-: A))))","regex":false,"version":null}
+{"production":"parse_imports","input":"using A: :b","expected":"(using (: (importpath A) (importpath (error (quote-: b)))))","regex":false,"version":null}
+{"production":"parse_imports","input":"using A: b.:c","expected":"(using (: (importpath A) (importpath b (quote-: c))))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"i = rhs","expected":"(iteration (in i rhs))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"i in rhs","expected":"(iteration (in i rhs))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"i ∈ rhs","expected":"(iteration (in i rhs))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"i = 1:10","expected":"(iteration (in i (call-i 1 : 10)))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"(i,j) in iter","expected":"(iteration (in (tuple-p i j) iter))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"outer = rhs","expected":"(iteration (in outer rhs))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"outer <| x = rhs","expected":"(iteration (in (call-i outer <| x) rhs))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"outer i = rhs","expected":"(iteration (in (outer i) rhs))","regex":false,"version":null}
+{"production":"parse_iteration_specs","input":"outer (x,y) = rhs","expected":"(iteration (in (outer (tuple-p x y)) rhs))","regex":false,"version":null}
+{"production":"parse_paren","input":"()","expected":"(tuple-p)","regex":false,"version":null}
+{"production":"parse_paren","input":"(x,)","expected":"(tuple-p-, x)","regex":false,"version":null}
+{"production":"parse_paren","input":"(x,y)","expected":"(tuple-p x y)","regex":false,"version":null}
+{"production":"parse_paren","input":"(x=1, y=2)","expected":"(tuple-p (= x 1) (= y 2))","regex":false,"version":null}
+{"production":"parse_paren","input":"(;)","expected":"(tuple-p (parameters))","regex":false,"version":null}
+{"production":"parse_paren","input":"(; a=1)","expected":"(tuple-p (parameters (= a 1)))","regex":false,"version":null}
+{"production":"parse_paren","input":"(x...; y)","expected":"(tuple-p (... x) (parameters y))","regex":false,"version":null}
+{"production":"parse_paren","input":"(x...;)","expected":"(tuple-p (... x) (parameters))","regex":false,"version":null}
+{"production":"parse_paren","input":"(; a=1; b=2)","expected":"(tuple-p (parameters (= a 1)) (parameters (= b 2)))","regex":false,"version":null}
+{"production":"parse_paren","input":"(a; b; c,d)","expected":"(tuple-p a (parameters b) (parameters c d))","regex":false,"version":null}
+{"production":"parse_paren","input":"(a=1, b=2; c=3)","expected":"(tuple-p (= a 1) (= b 2) (parameters (= c 3)))","regex":false,"version":null}
+{"production":"parse_paren","input":"(;;)","expected":"(block-p)","regex":false,"version":null}
+{"production":"parse_paren","input":"(a=1;)","expected":"(block-p (= a 1))","regex":false,"version":null}
+{"production":"parse_paren","input":"(a;b;;c)","expected":"(block-p a b c)","regex":false,"version":null}
+{"production":"parse_paren","input":"(a=1; b=2)","expected":"(block-p (= a 1) (= b 2))","regex":false,"version":null}
+{"production":"parse_paren","input":"(y for x = xs; a)","expected":"(parens (generator y (iteration (in x xs))) (error-t ✘ a))","regex":false,"version":null}
+{"production":"parse_paren","input":"(a * b)","expected":"(parens (call-i a * b))","regex":false,"version":null}
+{"production":"parse_paren","input":"(a=1)","expected":"(parens (= a 1))","regex":false,"version":null}
+{"production":"parse_paren","input":"(x)","expected":"(parens x)","regex":false,"version":null}
+{"production":"parse_paren","input":"(a...)","expected":"(parens (... a))","regex":false,"version":null}
+{"production":"parse_paren","input":"(x for a in as)","expected":"(parens (generator x (iteration (in a as))))","regex":false,"version":null}
+{"production":"parse_paren","input":"(x \n\n for a in as)","expected":"(parens (generator x (iteration (in a as))))","regex":false,"version":null}
+{"production":"parse_paren","input":"(1:\n2)","expected":"(parens (call-i 1 : 2))","regex":false,"version":null}
+{"production":"parse_paren","input":"(1:2)","expected":"(parens (call-i 1 : 2))","regex":false,"version":null}
+{"production":"parse_atom","input":"'a'","expected":"(char 'a')","regex":false,"version":null}
+{"production":"parse_atom","input":"'α'","expected":"(char 'α')","regex":false,"version":null}
+{"production":"parse_atom","input":"'\\xce\\xb1'","expected":"(char 'α')","regex":false,"version":null}
+{"production":"parse_atom","input":"'\\u03b1'","expected":"(char 'α')","regex":false,"version":null}
+{"production":"parse_atom","input":"'\\U1D7DA'","expected":"(char '𝟚')","regex":false,"version":null}
+{"production":"parse_atom","input":"'a","expected":"(char 'a' (error-t))","regex":false,"version":null}
+{"production":"parse_atom","input":"''","expected":"(char (error))","regex":false,"version":null}
+{"production":"parse_atom","input":"'","expected":"(char (error))","regex":false,"version":null}
+{"production":"parse_atom","input":":foo","expected":"(quote-: foo)","regex":false,"version":null}
+{"production":"parse_atom","input":":)","expected":":","regex":false,"version":null}
+{"production":"parse_atom","input":": end","expected":":","regex":false,"version":null}
+{"production":"parse_atom","input":": foo","expected":"(quote-: (error-t) foo)","regex":false,"version":null}
+{"production":"parse_atom","input":":\nfoo","expected":"(quote-: (error-t) foo)","regex":false,"version":null}
+{"production":"parse_atom","input":"=","expected":"(error =)","regex":false,"version":null}
+{"production":"parse_atom","input":"xx","expected":"xx","regex":false,"version":null}
+{"production":"parse_atom","input":"x₁","expected":"x₁","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\" ","expected":"(var x)","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"\"","expected":"(var )","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"\\\"\"","expected":"(var \")","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"\\\\\\\"\"","expected":"(var \\\")","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"\\\\x\"","expected":"(var \\\\x)","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\"+","expected":"(var x)","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\")","expected":"(var x)","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\"(","expected":"(var x)","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\"end","expected":"(var x (error-t))","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\"1","expected":"(var x (error-t))","regex":false,"version":null}
+{"production":"parse_atom","input":"var\"x\"y","expected":"(var x (error-t))","regex":false,"version":null}
+{"production":"parse_atom","input":"?","expected":"(error ?)","regex":false,"version":null}
+{"production":"parse_atom","input":"&&","expected":"(error &&)","regex":false,"version":null}
+{"production":"parse_atom","input":"||","expected":"(error ||)","regex":false,"version":null}
+{"production":"parse_atom","input":".","expected":"(error .)","regex":false,"version":null}
+{"production":"parse_atom","input":"...","expected":"(error (DotsIdentifier-3))","regex":false,"version":null}
+{"production":"parse_atom","input":"+=","expected":"(error (op= +))","regex":false,"version":null}
+{"production":"parse_atom","input":"-=","expected":"(error (op= -))","regex":false,"version":null}
+{"production":"parse_atom","input":"*=","expected":"(error (op= *))","regex":false,"version":null}
+{"production":"parse_atom","input":"/=","expected":"(error (op= /))","regex":false,"version":null}
+{"production":"parse_atom","input":"//=","expected":"(error (op= //))","regex":false,"version":null}
+{"production":"parse_atom","input":"|=","expected":"(error (op= |))","regex":false,"version":null}
+{"production":"parse_atom","input":"^=","expected":"(error (op= ^))","regex":false,"version":null}
+{"production":"parse_atom","input":"÷=","expected":"(error (op= ÷))","regex":false,"version":null}
+{"production":"parse_atom","input":"%=","expected":"(error (op= %))","regex":false,"version":null}
+{"production":"parse_atom","input":"<<=","expected":"(error (op= <<))","regex":false,"version":null}
+{"production":"parse_atom","input":">>=","expected":"(error (op= >>))","regex":false,"version":null}
+{"production":"parse_atom","input":">>>=","expected":"(error (op= >>>))","regex":false,"version":null}
+{"production":"parse_atom","input":"\\=","expected":"(error (op= \\))","regex":false,"version":null}
+{"production":"parse_atom","input":"&=","expected":"(error (op= &))","regex":false,"version":null}
+{"production":"parse_atom","input":":=","expected":"(error :=)","regex":false,"version":null}
+{"production":"parse_atom","input":"$=","expected":"(error (op= $))","regex":false,"version":null}
+{"production":"parse_atom","input":"⊻=","expected":"(error (op= ⊻))","regex":false,"version":null}
+{"production":"parse_atom","input":".+=","expected":"(error (.op= +))","regex":false,"version":null}
+{"production":"parse_atom","input":"+%=","expected":"(error (op= +%))","regex":false,"version":[1,14]}
+{"production":"parse_atom","input":"-%=","expected":"(error (op= -%))","regex":false,"version":[1,14]}
+{"production":"parse_atom","input":"*%=","expected":"(error (op= *%))","regex":false,"version":[1,14]}
+{"production":"parse_atom","input":"+","expected":"+","regex":false,"version":null}
+{"production":"parse_atom","input":"+%","expected":"+%","regex":false,"version":[1,14]}
+{"production":"parse_atom","input":"~","expected":"~","regex":false,"version":null}
+{"production":"parse_atom","input":"≔","expected":"≔","regex":false,"version":null}
+{"production":"parse_atom","input":"⩴","expected":"⩴","regex":false,"version":null}
+{"production":"parse_atom","input":"≕","expected":"≕","regex":false,"version":null}
+{"production":"parse_atom","input":":+=","expected":"(quote-: (op= +))","regex":false,"version":null}
+{"production":"parse_atom","input":":.+=","expected":"(quote-: (.op= +))","regex":false,"version":null}
+{"production":"parse_atom","input":":.=","expected":"(quote-: (. =))","regex":false,"version":null}
+{"production":"parse_atom","input":":.&&","expected":"(quote-: (. &&))","regex":false,"version":null}
+{"production":"parse_atom","input":":end","expected":"(quote-: end)","regex":false,"version":null}
+{"production":"parse_atom","input":":(end)","expected":"(quote-: (parens (error-t)))","regex":false,"version":null}
+{"production":"parse_atom","input":":<:","expected":"(quote-: <:)","regex":false,"version":null}
+{"production":"parse_atom","input":"=","expected":"(error =)","regex":false,"version":null}
+{"production":"parse_atom","input":"[]","expected":"(vect)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x,]","expected":"(vect-, x)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x,y,]","expected":"(vect-, x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x\n,,]","expected":"(vect-, x (error-t ✘))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x]","expected":"(vect x)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x \n ]","expected":"(vect x)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x \n, ]","expected":"(vect-, x)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x","expected":"(vect x (error-t))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x \n\n ]","expected":"(vect x)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x for a in as]","expected":"(comprehension (generator x (iteration (in a as))))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x \n\n for a in as]","expected":"(comprehension (generator x (iteration (in a as))))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as for b in bs)","expected":"(parens (generator x (iteration (in a as)) (iteration (in b bs))))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as, b in bs)","expected":"(parens (generator x (iteration (in a as) (in b bs))))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as, b in bs if z)","expected":"(parens (generator x (filter (iteration (in a as) (in b bs)) z)))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as, b in bs for c in cs, d in ds)","expected":"(parens (generator x (iteration (in a as) (in b bs)) (iteration (in c cs) (in d ds))))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as for b in bs if z)","expected":"(parens (generator x (iteration (in a as)) (filter (iteration (in b bs)) z)))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as if z for b in bs)","expected":"(parens (generator x (filter (iteration (in a as)) z) (iteration (in b bs))))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x for a = as for b = bs if cond1 for c = cs if cond2]","expected":"(comprehension (generator x (iteration (in a as)) (filter (iteration (in b bs)) cond1) (filter (iteration (in c cs)) cond2)))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x for a = as if begin cond2 end]","expected":"(comprehension (generator x (filter (iteration (in a as)) (block cond2))))","regex":false,"version":null}
+{"production":"parse_atom","input":"[(x)for x in xs]","expected":"(comprehension (generator (parens x) (error-t) (iteration (in x xs))))","regex":false,"version":null}
+{"production":"parse_atom","input":"(x for a in as if z)","expected":"(parens (generator x (filter (iteration (in a as)) z)))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x, y]","expected":"(vect x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x, y,]","expected":"(vect-, x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x,\n y]","expected":"(vect x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x\n, y]","expected":"(vect x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x\n,, y]","expected":"(vect-, x (error-t ✘ y))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x,y ; z]","expected":"(vect x y (parameters z))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x=1, y=2]","expected":"(vect (= x 1) (= y 2))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x=1, ; y=2]","expected":"(vect (= x 1) (parameters (= y 2)))","regex":false,"version":null}
+{"production":"parse_atom","input":":(=)","expected":"(quote-: (parens =))","regex":false,"version":null}
+{"production":"parse_atom","input":":(::)","expected":"(quote-: (parens ::))","regex":false,"version":null}
+{"production":"parse_atom","input":":(::\n)","expected":"(quote-: (parens ::))","regex":false,"version":null}
+{"production":"parse_atom","input":"(function f \n end)","expected":"(parens (function f))","regex":false,"version":null}
+{"production":"parse_atom","input":"{x,y}","expected":"(braces x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"{x,y,}","expected":"(braces-, x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"{x y}","expected":"(bracescat (row x y))","regex":false,"version":null}
+{"production":"parse_atom","input":"{x ;;; y}","expected":"(bracescat (nrow-3 x y))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"{a ;; b}","expected":"(bracescat (nrow-2 a b))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"{a ;;;; b}","expected":"(bracescat (nrow-4 a b))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"@end x","expected":"(macrocall (macro_name end) x)","regex":false,"version":null}
+{"production":"parse_atom","input":"@. x","expected":"(macrocall (macro_name .) x)","regex":false,"version":null}
+{"production":"parse_atom","input":"``","expected":"(cmdstring-r \"\")","regex":false,"version":null}
+{"production":"parse_atom","input":"`cmd`","expected":"(cmdstring-r \"cmd\")","regex":false,"version":null}
+{"production":"parse_atom","input":"```cmd```","expected":"(cmdstring-s-r \"cmd\")","regex":false,"version":null}
+{"production":"parse_atom","input":"true","expected":"true","regex":false,"version":null}
+{"production":"parse_atom","input":"42","expected":"42","regex":false,"version":null}
+{"production":"parse_atom","input":"1.0e-1000","expected":"0.0","regex":false,"version":null}
+{"production":"parse_atom","input":"0x123456789abcdefp+0","expected":"8.19855292164869e16","regex":false,"version":null}
+{"production":"parse_atom","input":")","expected":"(error)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x y ; z w]","expected":"(vcat (row x y) (row z w))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x y ; z w ; a b]","expected":"(vcat (row x y) (row z w) (row a b))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x ; y ; z]","expected":"(vcat x y z)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x;]","expected":"(vcat x)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x y]","expected":"(hcat x y)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x@y","expected":"(hcat x (error-t ✘ y))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x@y]","expected":"(hcat x (error-t ✘ y))","regex":false,"version":null}
+{"production":"parse_atom","input":"[x y ; z]","expected":"(vcat (row x y) z)","regex":false,"version":null}
+{"production":"parse_atom","input":"[x ; y ;; z ]","expected":"(ncat-2 (nrow-1 x y) z)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[x  y ;;; z ]","expected":"(ncat-3 (row x y) z)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[x y ; z w ;;; a b ; c d]","expected":"(ncat-3 (nrow-1 (row x y) (row z w)) (nrow-1 (row a b) (row c d)))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[x ; y ;; z ; w ;;; a ; b ;; c ; d]","expected":"(ncat-3 (nrow-2 (nrow-1 x y) (nrow-1 z w)) (nrow-2 (nrow-1 a b) (nrow-1 c d)))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[x ;;;; y]","expected":"(ncat-4 x y)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a ; b ;;;; c ; d]","expected":"(ncat-4 (nrow-1 a b) (nrow-1 c d))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a b ; c d ;;;; e f ; g h]","expected":"(ncat-4 (nrow-1 (row a b) (row c d)) (nrow-1 (row e f) (row g h)))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a \n ;]","expected":"(vcat a)","regex":false,"version":null}
+{"production":"parse_atom","input":"[a ; \n]","expected":"(vcat a)","regex":false,"version":null}
+{"production":"parse_atom","input":"[a ; \n\n b]","expected":"(vcat a b)","regex":false,"version":null}
+{"production":"parse_atom","input":"[a ;; \n b]","expected":"(ncat-2 a b)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a b ;; \n c]","expected":"(hcat a b c)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a b \n ;; c]","expected":"(ncat-2 (row a b (error-t)) c)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a b ;; c]","expected":"(ncat-2 (row a b (error-t)) c)","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[a b\n\n]","expected":"(hcat a b)","regex":false,"version":null}
+{"production":"parse_atom","input":"[a \n b]","expected":"(vcat a b)","regex":false,"version":null}
+{"production":"parse_atom","input":"[a ;; b c]","expected":"(ncat-2 a (row b (error-t) c))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"[;]","expected":"(ncat-1)","regex":false,"version":[1,8]}
+{"production":"parse_atom","input":"[;;]","expected":"(ncat-2)","regex":false,"version":[1,8]}
+{"production":"parse_atom","input":"[\n  ;; \n ]","expected":"(ncat-2)","regex":false,"version":[1,8]}
+{"production":"parse_atom","input":"[;;]","expected":"(ncat-2 (error))","regex":false,"version":[1,7]}
+{"production":"parse_atom","input":"\"\"\"\n$x\n a\"\"\"","expected":"(string-s x \"\\n\" \" a\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a $(x + y) b\"","expected":"(string \"a \" (parens (call-i x + y)) \" b\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"hi$(\"ho\")\"","expected":"(string \"hi\" (parens (string \"ho\")))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$(x,y)\"","expected":"(string (parens (error x y)))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$(x;y)\"","expected":"(string (parens (error x y)))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$(x for y in z)\"","expected":"(string (parens (error (generator x (iteration (in y z))))))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$((x for y in z))\"","expected":"(string (parens (parens (generator x (iteration (in y z))))))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$(xs...)\"","expected":"(string (parens (... xs)))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a $foo b\"","expected":"(string \"a \" foo \" b\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$var\"","expected":"(string var)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$outer\"","expected":"(string outer)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$in\"","expected":"(string in)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\nx\"\"\"","expected":"(string-s \"x\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n\nx\"\"\"","expected":"(string-s \"\\n\" \"x\")","regex":false,"version":null}
+{"production":"parse_atom","input":"```\n x\n y```","expected":"(cmdstring-s-r \"x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n x\n y\"\"\"","expected":"(string-s \"x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\r x\r y\"\"\"","expected":"(string-s \"x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\r\n x\r\n y\"\"\"","expected":"(string-s \"x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n\tx\n\ty\"\"\"","expected":"(string-s \"x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n \tx\n \ty\"\"\"","expected":"(string-s \"x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n\tx\n y\"\"\"","expected":"(string-s \"\\tx\\n\" \" y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n x\n  y\"\"\"","expected":"(string-s \"x\\n\" \" y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n  x\n y\"\"\"","expected":"(string-s \" x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n \tx\n  y\"\"\"","expected":"(string-s \"\\tx\\n\" \" y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n  x\n \ty\"\"\"","expected":"(string-s \" x\\n\" \"\\ty\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n x\n\n y\"\"\"","expected":"(string-s \"x\\n\" \"\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\" x\n y\"\"\"","expected":"(string-s \" x\\n\" \"y\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n  $a\n  $b\"\"\"","expected":"(string-s a \"\\n\" b)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n  $a \n  $b\"\"\"","expected":"(string-s a \" \\n\" b)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n  $a\n  $b\n\"\"\"","expected":"(string-s \"  \" a \"\\n\" \"  \" b \"\\n\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n \n \"\"\"","expected":"(string-s \"\\n\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n x\n y\n\"\"\"","expected":"(string-s \" x\\n\" \" y\\n\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"","expected":"(string \"\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\"\"\n  \"\"\"","expected":"(string-s \"\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"str","expected":"(string \"str\" (error-t))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$x$y$z\"","expected":"(string x y z)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$(x)\"","expected":"(string (parens x))","regex":false,"version":null}
+{"production":"parse_atom","input":"\"$x\"","expected":"(string x)","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\nb\"","expected":"(string \"a\" \"b\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\rb\"","expected":"(string \"a\" \"b\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\r\nb\"","expected":"(string \"a\" \"b\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\n \tb\"","expected":"(string \"a\" \"b\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"str\"","expected":"(string \"str\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\n\"","expected":"(string \"a\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\r\"","expected":"(string \"a\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"a\\\r\n\"","expected":"(string \"a\")","regex":false,"version":null}
+{"production":"parse_atom","input":"\"\\xqqq\"","expected":"(string (ErrorInvalidEscapeSequence))","regex":false,"version":null}
+{"production":"parse_atom","input":"'\\xq'","expected":"(char (ErrorInvalidEscapeSequence))","regex":false,"version":null}
+{"production":"parse_atom","input":"'ab'","expected":"(char (ErrorOverLongCharacter))","regex":false,"version":null}
+{"production":"parse_atom","input":"10.0e1000'","expected":"(ErrorNumericOverflow)","regex":false,"version":null}
+{"production":"parse_atom","input":"10.0f100'","expected":"(ErrorNumericOverflow)","regex":false,"version":null}
+{"production":"parse_stmts","input":"function f(public)\n    public + 3\nend","expected":"(function (call f public) (block (call-i public + 3)))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"public A, B","expected":"(public A B)","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"if true \n public *= 4 \n end","expected":"(if true (block (op= public * 4)))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"module Mod\n public A, B \n end","expected":"(module Mod (block (public A B)))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"module Mod2\n a = 3; b = 6; public a, b\n end","expected":"(module Mod2 (block (= a 3) (= b 6) (public a b)))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"a = 3; b = 6; public a, b","expected":"(toplevel-; (= a 3) (= b 6) (public a b))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"begin \n public A, B \n end","expected":null,"regex":true,"version":[1,11]}
+{"production":"parse_stmts","input":"if true \n public A, B \n end","expected":null,"regex":true,"version":[1,11]}
+{"production":"parse_stmts","input":"public export=true foo, bar","expected":null,"regex":true,"version":[1,11]}
+{"production":"parse_stmts","input":"public experimental=true foo, bar","expected":null,"regex":true,"version":[1,11]}
+{"production":"parse_stmts","input":"public(x::String) = false","expected":"(function-= (call public (::-i x String)) false)","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"module M; export @a; end","expected":"(module M (block (export (macro_name a))))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"module M; public @a; end","expected":"(module M (block (public (macro_name a))))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"module M; export ⤈; end","expected":"(module M (block (export ⤈)))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"module M; public ⤈; end","expected":"(module M (block (public ⤈)))","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"public = 4","expected":"(= public 4)","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"public[7] = 5","expected":"(= (ref public 7) 5)","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"public() = 6","expected":"(function-= (call public) 6)","regex":false,"version":[1,11]}
+{"production":"parse_stmts","input":"@callmemacro(b::Float64) = 2","expected":"(= (macrocall-p (macro_name callmemacro) (::-i b Float64)) 2)","regex":false,"version":[1,12]}
+{"production":"parse_docstring","input":" \"notdoc\" ]        ","expected":"(string \"notdoc\")","regex":false,"version":null}
+{"production":"parse_docstring","input":" \"notdoc\" \n]      ","expected":"(string \"notdoc\")","regex":false,"version":null}
+{"production":"parse_docstring","input":" \"notdoc\" \n\n foo ","expected":"(string \"notdoc\")","regex":false,"version":null}
+{"production":"parse_docstring","input":" \"doc\" \n foo      ","expected":"(doc (string \"doc\") foo)","regex":false,"version":null}
+{"production":"parse_docstring","input":" \"doc\" foo         ","expected":"(doc (string \"doc\") foo)","regex":false,"version":null}
+{"production":"parse_docstring","input":" \"doc $x\" foo     ","expected":"(doc (string \"doc \" x) foo)","regex":false,"version":null}
+{"production":"parse_docstring","input":"\"\"\"\n doc\n \"\"\" foo","expected":"(doc (string-s \"doc\\n\") foo)","regex":false,"version":null}
+{"production":"parse_stmts","input":"(y::\nif x z end)","expected":"(parens (::-i y (if x (block z))))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(abstract type X end)","expected":"(parens (abstract X))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(mutable struct X end)","expected":"(parens (struct-mut X (block)))","regex":false,"version":null}
+{"production":"parse_stmts","input":"x in'c'","expected":"(call-i x in (char 'c'))","regex":false,"version":null}
+{"production":"parse_stmts","input":"1where'c'","expected":"(where 1 (char 'c'))","regex":false,"version":null}
+{"production":"parse_stmts","input":":+'y'","expected":"(juxtapose (call-post (quote-: +) ') (call-post y '))","regex":false,"version":null}
+{"production":"parse_stmts","input":"a +\n\n<:","expected":"(call-i a + <:)","regex":false,"version":null}
+{"production":"parse_stmts","input":"for\n\n<:","expected":"(for (iteration (in <: (error (error-t)))) (block (error)) (error-t))","regex":false,"version":null}
+{"production":"parse_stmts","input":"''","expected":"(char (error))","regex":false,"version":null}
+{"production":"parse_stmts","input":"return\nx","expected":"(return)","regex":false,"version":null}
+{"production":"parse_stmts","input":"return x","expected":"(return x)","regex":false,"version":null}
+{"production":"parse_stmts","input":"return x,y","expected":"(return (tuple x y))","regex":false,"version":null}
+{"production":"parse_stmts","input":"if x return else end","expected":"(if x (block (return)) (block))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(return)","expected":"(parens (return))","regex":false,"version":null}
+{"production":"parse_stmts","input":"[return]","expected":"(vect (return))","regex":false,"version":null}
+{"production":"parse_stmts","input":"{return}","expected":"(braces (return))","regex":false,"version":null}
+{"production":"parse_stmts","input":"[return x y]","expected":"(hcat (return x) y)","regex":false,"version":null}
+{"production":"parse_stmts","input":"a[return end]","expected":"(ref a (return end))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"x ? return : y","expected":"(? x (return) y)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"a[return end]","expected":null,"regex":true,"version":[1,13]}
+{"production":"parse_stmts","input":"x ? return : y","expected":null,"regex":true,"version":[1,13]}
+{"production":"parse_stmts","input":"break","expected":"(break)","regex":false,"version":null}
+{"production":"parse_stmts","input":"(break)","expected":"(parens (break))","regex":false,"version":null}
+{"production":"parse_stmts","input":"continue","expected":"(continue)","regex":false,"version":null}
+{"production":"parse_stmts","input":"[break]","expected":"(vect (break))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"{break}","expected":"(braces (break))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break _","expected":"(break _)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break _ x","expected":"(break _ x)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break label","expected":"(break label)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break var\"label\"","expected":"(break (var label))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break $label","expected":"(break ($ label))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break label x","expected":"(break label x)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break f ()","expected":"(break f (tuple-p))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break f()","expected":"(break f (error-t) (tuple-p))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"continue _","expected":"(continue _)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"continue label","expected":"(continue label)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break +","expected":"(break (error-t +))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"a[break label end]","expected":"(ref a (break label end))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"x ? break : y","expected":"(? x (break) y)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"x ? break label z : y","expected":"(? x (break label z) y)","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"[break label x y]","expected":"(vect (break label x) (error-t y))","regex":false,"version":[1,14]}
+{"production":"parse_stmts","input":"break : x","expected":null,"regex":true,"version":[1,14]}
+{"production":"parse_stmts","input":"break label","expected":"(error (break (error-t label (error-t))))","regex":false,"version":[1,13]}
+{"production":"parse_stmts","input":"continue label","expected":"(error (continue (error-t label (error-t))))","regex":false,"version":[1,13]}
+{"production":"parse_stmts","input":"break +","expected":"(break (error-t + (error-t)))","regex":false,"version":[1,13]}
+{"production":"parse_stmts","input":"x ? break : y","expected":"(? x (break) y)","regex":false,"version":[1,13]}
+{"production":"parse_stmts","input":"a[break label end]","expected":null,"regex":true,"version":[1,13]}
+{"production":"parse_stmts","input":"x ? break label z : y","expected":null,"regex":true,"version":[1,13]}
+{"production":"parse_stmts","input":"break : x","expected":"(call-i (break) : x)","regex":false,"version":[1,13]}
+{"production":"parse_stmts","input":"a ? break : c","expected":"(? a (break) c)","regex":false,"version":null}
+{"production":"parse_stmts","input":"begin break end","expected":"(block (break))","regex":false,"version":null}
+{"production":"parse_stmts","input":"a ? continue : c","expected":"(? a (continue) c)","regex":false,"version":null}
+{"production":"parse_stmts","input":"begin continue end","expected":"(block (continue))","regex":false,"version":null}
+{"production":"parse_stmts","input":"break:x","expected":"(call-i (break) : x)","regex":false,"version":null}
+{"production":"parse_stmts","input":"@(x y)","expected":"(macrocall (macro_name (parens x (error-t y))))","regex":false,"version":null}
+{"production":"parse_stmts","input":"|(&\nfunction","expected":"(call | (& (function (error (error)) (block (error)) (error-t))) (error-t))","regex":false,"version":null}
+{"production":"parse_stmts","input":"@(","expected":"(macrocall (macro_name (parens (error-t))))","regex":false,"version":null}
+{"production":"parse_stmts","input":"x = @(","expected":"(= x (macrocall (macro_name (parens (error-t)))))","regex":false,"version":null}
+{"production":"parse_stmts","input":"function(where","expected":"(function (tuple-p where (error-t)) (block (error)) (error-t))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(abstract\ntype X end)","expected":"(wrapper (parens abstract (error-t type X)) (error-t end ✘))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(mutable\nstruct X end)","expected":"(wrapper (parens mutable (error-t struct X)) (error-t end ✘))","regex":false,"version":null}
+{"production":"parse_stmts","input":"x in' '","expected":"(call-i x in (char (error)))","regex":false,"version":null}
+{"production":"parse_stmts","input":"x in'``$","expected":"(call-i x in (call-i (juxtapose (char '`' (error-t)) (cmdstring-r (error-t))) $ (error)))","regex":false,"version":null}
+{"production":"parse_stmts","input":"var\"#\"`str`","expected":"(juxtapose (var # (error-t)) (cmdstring-r \"str\"))","regex":false,"version":null}
+{"production":"parse_stmts","input":"var\"#\"\"str\"","expected":"(juxtapose (var # (error-t)) (error-t) (string \"str\"))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(x for x = xs a)","expected":"(parens (generator x (iteration (in x xs))) (error-t a))","regex":false,"version":null}
+{"production":"parse_stmts","input":"(x for x = xs a, b)","expected":"(parens (generator x (iteration (in x xs))) (error-t a ✘ b))","regex":false,"version":null}
+{"production":"parse_stmts","input":"f(x for x = xs a)","expected":"(call f (generator x (iteration (in x xs))) (error-t a))","regex":false,"version":null}
+{"production":"parse_stmts","input":"typegroup = 3","expected":"(= typegroup 3)","regex":false,"version":[1,12]}
+{"production":"parse_stmts","input":"let typegroup = 3 end","expected":"(let (block (= typegroup 3)) (block))","regex":false,"version":[1,12]}
+{"production":"parse_stmts","input":"typegroup struct A end end","expected":"(error (typegroup (block (struct A (block)))))","regex":false,"version":[1,12]}

@@ -1,0 +1,1277 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax"
+
+import {
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const BARE_MODULE_FLAG : Int32 = 256
+
+pub const COLON_QUOTE : Int32 = 256
+
+pub const EMPTY_FLAGS : Int32 = 0
+
+pub const INFIX_FLAG : Int32 = 8
+
+pub const MUTABLE_FLAG : Int32 = 256
+
+pub const NON_TERMINAL_FLAG : Int32 = 128
+
+pub const NUMERIC_FLAGS : Int32 = 65280
+
+pub const PARENS_FLAG : Int32 = 256
+
+pub const POSTFIX_OP_FLAG : Int32 = 24
+
+pub const PREC_ARROW : Int32 = 4
+
+pub const PREC_ASSIGNMENT : Int32 = 1
+
+pub const PREC_BITSHIFT : Int32 = 14
+
+pub const PREC_COLON : Int32 = 10
+
+pub const PREC_COMPARISON : Int32 = 7
+
+pub const PREC_COMPOUND_ASSIGN : Int32 = 21
+
+pub const PREC_CONDITIONAL : Int32 = 3
+
+pub const PREC_DECL : Int32 = 16
+
+pub const PREC_DOT : Int32 = 18
+
+pub const PREC_LAZYAND : Int32 = 6
+
+pub const PREC_LAZYOR : Int32 = 5
+
+pub const PREC_NONE : Int32 = 0
+
+pub const PREC_PAIRARROW : Int32 = 2
+
+pub const PREC_PIPE_GT : Int32 = 9
+
+pub const PREC_PIPE_LT : Int32 = 8
+
+pub const PREC_PLUS : Int32 = 11
+
+pub const PREC_POWER : Int32 = 15
+
+pub const PREC_QUOTE : Int32 = 19
+
+pub const PREC_RATIONAL : Int32 = 13
+
+pub const PREC_TIMES : Int32 = 12
+
+pub const PREC_UNICODE_OPS : Int32 = 20
+
+pub const PREC_WHERE : Int32 = 17
+
+pub const PREFIX_CALL_FLAG : Int32 = 0
+
+pub const PREFIX_OP_FLAG : Int32 = 16
+
+pub const RAW_STRING_FLAG : Int32 = 512
+
+pub const SHORT_FORM_FUNCTION_FLAG : Int32 = 256
+
+pub const TOPLEVEL_SEMICOLONS_FLAG : Int32 = 256
+
+pub const TRAILING_COMMA_FLAG : Int32 = 512
+
+pub const TRIPLE_STRING_FLAG : Int32 = 256
+
+pub const TRIVIA_FLAG : Int32 = 1
+
+pub fn acquire_positions(ParseStream) -> Array[ParseStreamPosition]
+
+pub fn any_error(Array[Diagnostic]) -> Bool
+
+pub fn build_expr_syntax_tree(ParseStream) -> SyntaxNode
+
+pub fn build_green_tree(ParseStream) -> GreenNode
+
+pub fn build_syntax_tree(ParseStream, keep_parens? : Bool, keep_error_trivia? : Bool) -> SyntaxNode
+
+pub fn bump_closing_token(ParseState, Kind, alternative_closer_hint? : String) -> Unit
+
+pub fn bump_dotted(ParseState, Bool, RawToken, flags? : Int32, emit_dot_node? : Bool, remap_kind? : Kind) -> ParseStreamPosition
+
+pub fn bump_semicolon_trivia(ParseState) -> Unit
+
+pub fn call_type_flags(Int32) -> Int32
+
+pub fn check_ncat_compat(ParseState, ParseStreamPosition, Kind) -> Unit
+
+pub fn copy_normalize_number(String) -> String
+
+pub fn decode_julia_escapes(String, raw? : Bool, cmd? : Bool) -> String
+
+pub fn dotted_kind(Kind, t_prec? : Int32) -> Kind
+
+pub fn emit_braces(ParseState, ParseStreamPosition, Kind, Int32, Int32) -> Unit
+
+pub fn file_url(String) -> String
+
+pub fn first_byte_of_range(Int32, Int32) -> Int32
+
+pub fn first_child_position(ParseState, ParseStreamPosition) -> ParseStreamPosition
+
+pub fn generic_operator_precedence(Int32) -> Int32
+
+pub fn has_flags(Int32, Int32) -> Bool
+
+pub fn is_block_continuation_keyword(ParseState, Kind) -> Bool
+
+pub fn is_block_continuation_keyword_kind(Kind) -> Bool
+
+pub fn is_block_form(Kind) -> Bool
+
+pub fn is_both_unary_and_binary(RawToken, Bool) -> Bool
+
+pub fn is_closer_or_newline(ParseState, Kind) -> Bool
+
+pub fn is_closing_token(ParseState, Kind) -> Bool
+
+pub fn is_contextual_keyword_kind(Kind) -> Bool
+
+pub fn is_dottable_operator_start_char(Int32) -> Bool
+
+pub fn is_error_kind(Kind) -> Bool
+
+pub fn is_extended_pictographic_codepoint(Int32) -> Bool
+
+pub fn is_grapheme_extend_codepoint(Int32) -> Bool
+
+pub fn is_identifier_char(Int32) -> Bool
+
+pub fn is_identifier_kind(Kind) -> Bool
+
+pub fn is_identifier_start_char(Int32) -> Bool
+
+pub fn is_infix_op_call_flags(Int32) -> Bool
+
+pub fn is_initial_reserved_word(ParseState, Kind) -> Bool
+
+pub fn is_invisible_char(Int32) -> Bool
+
+pub fn is_julia_id_codepoint(Int32) -> Bool
+
+pub fn is_julia_id_start_codepoint(Int32) -> Bool
+
+pub fn is_julia_invisible_codepoint(Int32) -> Bool
+
+pub fn is_julia_never_id_codepoint(Int32) -> Bool
+
+pub fn is_julia_operator_start_codepoint(Int32) -> Bool
+
+pub fn is_julia_opsuffix_codepoint(Int32) -> Bool
+
+pub fn is_julia_printable_codepoint(Int32) -> Bool
+
+pub fn is_julia_whitespace_codepoint(Int32) -> Bool
+
+pub fn is_keyword_kind(Kind) -> Bool
+
+pub fn is_literal_kind(Kind) -> Bool
+
+pub fn is_nd_resword_closer(ParseState, Kind) -> Bool
+
+pub fn is_never_id_char(Int32) -> Bool
+
+pub fn is_number_kind(Kind) -> Bool
+
+pub fn is_operator_kind(Kind) -> Bool
+
+pub fn is_operator_start_char(Int32) -> Bool
+
+pub fn is_postfix_op_call_flags(Int32) -> Bool
+
+pub fn is_prec_arrow(RawToken) -> Bool
+
+pub fn is_prec_assignment_kind(Kind) -> Bool
+
+pub fn is_prec_bitshift(RawToken) -> Bool
+
+pub fn is_prec_colon(RawToken) -> Bool
+
+pub fn is_prec_comparison(RawToken) -> Bool
+
+pub fn is_prec_compound_assign(Kind, Int32) -> Bool
+
+pub fn is_prec_decl(RawToken) -> Bool
+
+pub fn is_prec_lazy_and(RawToken) -> Bool
+
+pub fn is_prec_lazy_or(RawToken) -> Bool
+
+pub fn is_prec_pair(RawToken) -> Bool
+
+pub fn is_prec_pipe_gt(RawToken) -> Bool
+
+pub fn is_prec_pipe_lt(RawToken) -> Bool
+
+pub fn is_prec_plus(RawToken) -> Bool
+
+pub fn is_prec_power(RawToken) -> Bool
+
+pub fn is_prec_quote(RawToken) -> Bool
+
+pub fn is_prec_rational(RawToken) -> Bool
+
+pub fn is_prec_times(RawToken) -> Bool
+
+pub fn is_prec_where(RawToken) -> Bool
+
+pub fn is_prefix_call_flags(Int32) -> Bool
+
+pub fn is_prefix_op_call_flags(Int32) -> Bool
+
+pub fn is_radical_op_kind(Kind) -> Bool
+
+pub fn is_reserved_word(Kind) -> Bool
+
+pub fn is_string_delim_kind(Kind) -> Bool
+
+pub fn is_string_macro_suffix(Kind) -> Bool
+
+pub fn is_syntactic_operator_kind(Kind) -> Bool
+
+pub fn is_syntactic_unary_op(Kind) -> Bool
+
+pub fn is_syntax_kind(Kind) -> Bool
+
+pub fn is_trivia_flags(Int32) -> Bool
+
+pub fn is_type_operator(RawToken, Bool) -> Bool
+
+pub fn is_unary_op(RawToken, Bool) -> Bool
+
+pub fn is_valid_identifier(Kind) -> Bool
+
+pub fn is_valid_macro_name(Kind, Bool) -> Bool
+
+pub fn is_whitespace_kind(Kind) -> Bool
+
+pub fn is_word_operator_kind(Kind) -> Bool
+
+pub fn isopsuffix(Int32) -> Bool
+
+pub fn julia_integer_width(@bigint.BigInt, Kind, Int32) -> String
+
+pub fn julia_repr_string_from_bytes(Bytes) -> String
+
+pub let k_abstract : Kind
+
+pub let k_as : Kind
+
+pub let k_baremodule : Kind
+
+pub let k_begin : Kind
+
+pub let k_begin_assignments : Kind
+
+pub let k_begin_block_continuation_keywords : Kind
+
+pub let k_begin_contextual_keywords : Kind
+
+pub let k_begin_delimiters : Kind
+
+pub let k_begin_errors : Kind
+
+pub let k_begin_identifiers : Kind
+
+pub let k_begin_keywords : Kind
+
+pub let k_begin_literal : Kind
+
+pub let k_begin_numbers : Kind
+
+pub let k_begin_ops : Kind
+
+pub let k_begin_syntax_kinds : Kind
+
+pub let k_bin_int : Kind
+
+pub let k_block : Kind
+
+pub let k_bool : Kind
+
+pub let k_braces : Kind
+
+pub let k_bracescat : Kind
+
+pub let k_break : Kind
+
+pub let k_call : Kind
+
+pub let k_catch : Kind
+
+pub let k_char : Kind
+
+pub let k_char_2 : Kind
+
+pub let k_cmd_macro_name : Kind
+
+pub let k_cmd_string : Kind
+
+pub let k_cmdstring : Kind
+
+pub let k_comment : Kind
+
+pub let k_comparison : Kind
+
+pub let k_comprehension : Kind
+
+pub let k_const : Kind
+
+pub let k_continue : Kind
+
+pub let k_curly : Kind
+
+pub let k_do : Kind
+
+pub let k_doc : Kind
+
+pub let k_dotcall : Kind
+
+pub let k_dots_identifier : Kind
+
+pub let k_else : Kind
+
+pub let k_elseif : Kind
+
+pub let k_end : Kind
+
+pub let k_end_assignments : Kind
+
+pub let k_end_block_continuation_keywords : Kind
+
+pub let k_end_contextual_keywords : Kind
+
+pub let k_end_delimiters : Kind
+
+pub let k_end_errors : Kind
+
+pub let k_end_identifiers : Kind
+
+pub let k_end_keywords : Kind
+
+pub let k_end_literal : Kind
+
+pub let k_end_marker : Kind
+
+pub let k_end_numbers : Kind
+
+pub let k_end_ops : Kind
+
+pub let k_end_syntax_kinds : Kind
+
+pub let k_error : Kind
+
+pub let k_error_ambiguous_numeric_constant : Kind
+
+pub let k_error_ambiguous_numeric_dot_multiply : Kind
+
+pub let k_error_bidi_formatting : Kind
+
+pub let k_error_eof_multi_comment : Kind
+
+pub let k_error_hex_float_must_contain_p : Kind
+
+pub let k_error_identifier_start : Kind
+
+pub let k_error_invalid_escape_sequence : Kind
+
+pub let k_error_invalid_interpolation_terminator : Kind
+
+pub let k_error_invalid_numeric_constant : Kind
+
+pub let k_error_invalid_operator : Kind
+
+pub let k_error_invalid_utf8 : Kind
+
+pub let k_error_invisible_char : Kind
+
+pub let k_error_numeric_overflow : Kind
+
+pub let k_error_over_long_character : Kind
+
+pub let k_error_unknown_character : Kind
+
+pub let k_export : Kind
+
+pub let k_filter : Kind
+
+pub let k_finally : Kind
+
+pub let k_float : Kind
+
+pub let k_float32 : Kind
+
+pub let k_for : Kind
+
+pub let k_function : Kind
+
+pub let k_generator : Kind
+
+pub let k_global : Kind
+
+pub let k_hcat : Kind
+
+pub let k_hex_int : Kind
+
+pub let k_identifier : Kind
+
+pub let k_if : Kind
+
+pub let k_import : Kind
+
+pub let k_importpath : Kind
+
+pub let k_in : Kind
+
+pub let k_incomplete : Kind
+
+pub let k_integer : Kind
+
+pub let k_isa : Kind
+
+pub let k_iteration : Kind
+
+pub let k_juxtapose : Kind
+
+pub let k_kw : Kind
+
+pub let k_let : Kind
+
+pub let k_local : Kind
+
+pub let k_macro : Kind
+
+pub let k_macro_name : Kind
+
+pub let k_macrocall : Kind
+
+pub let k_meta : Kind
+
+pub let k_module : Kind
+
+pub let k_mutable : Kind
+
+pub let k_ncat : Kind
+
+pub let k_newline_ws : Kind
+
+pub let k_none : Kind
+
+pub let k_nrow : Kind
+
+pub let k_oct_int : Kind
+
+pub let k_operator : Kind
+
+pub let k_outer : Kind
+
+pub let k_parameters : Kind
+
+pub let k_parens : Kind
+
+pub let k_placeholder : Kind
+
+pub let k_primitive : Kind
+
+pub let k_public : Kind
+
+pub let k_quote : Kind
+
+pub let k_ref : Kind
+
+pub let k_return : Kind
+
+pub let k_row : Kind
+
+pub let k_str_macro_name : Kind
+
+pub let k_string : Kind
+
+pub let k_string_2 : Kind
+
+pub let k_struct : Kind
+
+pub let k_sym_e_r_r_o_r_u2a_u2a : Kind
+
+pub let k_sym_o_p_u3d : Kind
+
+pub let k_sym_u21 : Kind
+
+pub let k_sym_u22 : Kind
+
+pub let k_sym_u2208 : Kind
+
+pub let k_sym_u2213 : Kind
+
+pub let k_sym_u221a : Kind
+
+pub let k_sym_u221b : Kind
+
+pub let k_sym_u221c : Kind
+
+pub let k_sym_u2254 : Kind
+
+pub let k_sym_u2255 : Kind
+
+pub let k_sym_u22_u22_u22 : Kind
+
+pub let k_sym_u22c6 : Kind
+
+pub let k_sym_u24 : Kind
+
+pub let k_sym_u26 : Kind
+
+pub let k_sym_u26_u26 : Kind
+
+pub let k_sym_u27 : Kind
+
+pub let k_sym_u28 : Kind
+
+pub let k_sym_u29 : Kind
+
+pub let k_sym_u2a : Kind
+
+pub let k_sym_u2a74 : Kind
+
+pub let k_sym_u2a_u25 : Kind
+
+pub let k_sym_u2b : Kind
+
+pub let k_sym_u2b_u25 : Kind
+
+pub let k_sym_u2b_u2b : Kind
+
+pub let k_sym_u2c : Kind
+
+pub let k_sym_u2d : Kind
+
+pub let k_sym_u2d_u25 : Kind
+
+pub let k_sym_u2d_u2d_u3e : Kind
+
+pub let k_sym_u2d_u3e : Kind
+
+pub let k_sym_u2e : Kind
+
+pub let k_sym_u2e_o_p_u3d : Kind
+
+pub let k_sym_u2e_u26_u26 : Kind
+
+pub let k_sym_u2e_u27 : Kind
+
+pub let k_sym_u2e_u2e : Kind
+
+pub let k_sym_u2e_u2e_u2e : Kind
+
+pub let k_sym_u2e_u3d : Kind
+
+pub let k_sym_u2e_u7c_u7c : Kind
+
+pub let k_sym_u3a : Kind
+
+pub let k_sym_u3a_u3a : Kind
+
+pub let k_sym_u3a_u3d : Kind
+
+pub let k_sym_u3b : Kind
+
+pub let k_sym_u3c : Kind
+
+pub let k_sym_u3c_u3a : Kind
+
+pub let k_sym_u3d : Kind
+
+pub let k_sym_u3e : Kind
+
+pub let k_sym_u3e_u3a : Kind
+
+pub let k_sym_u3f : Kind
+
+pub let k_sym_u40 : Kind
+
+pub let k_sym_u5b : Kind
+
+pub let k_sym_u5d : Kind
+
+pub let k_sym_u60 : Kind
+
+pub let k_sym_u60_u60_u60 : Kind
+
+pub let k_sym_u7b : Kind
+
+pub let k_sym_u7c_u7c : Kind
+
+pub let k_sym_u7d : Kind
+
+pub let k_sym_u7e : Kind
+
+pub let k_sym_uac : Kind
+
+pub let k_sym_ub1 : Kind
+
+pub let k_tombstone : Kind
+
+pub let k_toplevel : Kind
+
+pub let k_try : Kind
+
+pub let k_tuple : Kind
+
+pub let k_type : Kind
+
+pub let k_typed_comprehension : Kind
+
+pub let k_typed_hcat : Kind
+
+pub let k_typed_ncat : Kind
+
+pub let k_typed_vcat : Kind
+
+pub let k_typegroup : Kind
+
+pub let k_using : Kind
+
+pub let k_var : Kind
+
+pub let k_vcat : Kind
+
+pub let k_vect : Kind
+
+pub let k_where : Kind
+
+pub let k_while : Kind
+
+pub let k_whitespace : Kind
+
+pub let k_wrapper : Kind
+
+pub fn last_byte_of_range(Int32, Int32) -> Int32
+
+pub fn last_child_position(ParseState, ParseStreamPosition) -> ParseStreamPosition
+
+pub fn literal_sexpr_value(String, Kind, Int32) -> String
+
+pub fn lower_identifier_name(String, Kind) -> String
+
+pub fn min_supported_version(ParseState, ParseStreamPosition, (Int32, Int32), String) -> Unit
+
+pub fn min_supported_version_err(ParseState, ParseStreamPosition, (Int32, Int32), String) -> Unit
+
+pub fn min_supported_wrapping_arithmetic_op(ParseState, ParseStreamPosition, RawToken) -> Unit
+
+pub fn no_position() -> ParseStreamPosition
+
+pub fn normalize_float_literal(String, Bool) -> String
+
+pub fn normalize_identifier(String) -> String
+
+pub fn normalize_number_text(String) -> String
+
+pub fn numeric_flags(Int32) -> Int32
+
+pub fn output_tokens(String, operators_as_identifiers? : Bool) -> Array[Token]
+
+pub fn parse_all_green(String) -> GreenNode
+
+pub fn parse_all_sexpr(String) -> String
+
+pub fn parse_all_stream(String) -> ParseStream
+
+pub fn parse_all_syntax(String) -> SyntaxNode
+
+pub fn parse_and(ParseState) -> Unit
+
+pub fn parse_arrow(ParseState) -> Unit
+
+pub fn parse_assignment(ParseState, (ParseState) -> Unit) -> Unit
+
+pub fn parse_assignment_with_initial_ex(ParseState, ParseStreamPosition, (ParseState) -> Unit) -> Unit
+
+pub fn parse_atom(ParseState, check_identifiers? : Bool, has_unary_prefix? : Bool) -> Unit
+
+pub fn parse_atom_green(String) -> GreenNode
+
+pub fn parse_atom_stream(String) -> ParseStream
+
+pub fn parse_atom_syntax(String) -> SyntaxNode
+
+pub fn parse_bang(ParseStream, rule? : String) -> ParseStream
+
+pub fn parse_block(ParseState, down? : (ParseState) -> Unit, mark? : ParseStreamPosition?) -> ParseStreamPosition
+
+pub fn parse_block_inner(ParseState, down~ : (ParseState) -> Unit) -> Bool
+
+pub fn parse_block_until(ParseState, down? : (ParseState) -> Unit) -> Unit
+
+pub fn parse_brackets(ParseState, Kind, generator_is_last? : Bool, bare_parens? : Bool, needs_parameters? : Bool, function_sig_mark? : ParseStreamPosition?, check_arrow? : Bool, has_unary_prefix? : Bool) -> BracketOptions
+
+pub fn parse_call(ParseState) -> Unit
+
+pub fn parse_call_arglist(ParseState, Kind) -> BracketOptions
+
+pub fn parse_call_chain(ParseState, ParseStreamPosition, is_macrocall? : Bool) -> Unit
+
+pub fn parse_cat(ParseState, Kind, end_is_symbol? : Bool) -> CatResult
+
+pub fn parse_chain(ParseState, (ParseState) -> Unit, Kind) -> Unit
+
+pub fn parse_comma(ParseState, do_emit? : Bool) -> Int32
+
+pub fn parse_comma_separated_values(ParseState, (ParseState) -> Unit) -> Int32
+
+pub fn parse_comparison(ParseState, subtype_comparison? : Bool) -> Unit
+
+pub fn parse_comprehension(ParseState, ParseStreamPosition, Kind) -> CatResult
+
+pub fn parse_cond(ParseState) -> Unit
+
+pub fn parse_decl_with_initial_ex(ParseState, ParseStreamPosition) -> Unit
+
+pub fn parse_docstring(ParseState, down? : (ParseState) -> Unit) -> Unit
+
+pub fn parse_eq(ParseState) -> Unit
+
+pub fn parse_eq_star(ParseState) -> Unit
+
+pub fn parse_expr(ParseState) -> Unit
+
+pub fn parse_factor(ParseState) -> Unit
+
+pub fn parse_factor_after(ParseState) -> Unit
+
+pub fn parse_factor_with_initial_ex(ParseState, ParseStreamPosition) -> Unit
+
+pub fn parse_float_literal(String, Bool) -> (Double, FloatParseStatus)
+
+pub fn parse_generator(ParseState, ParseStreamPosition) -> Unit
+
+pub fn parse_if_elseif(ParseState, is_elseif? : Bool, is_elseif_whitespace_err? : Bool) -> Unit
+
+pub fn parse_import(ParseState, word? : Kind, has_prefix? : Bool) -> Bool
+
+pub fn parse_import_atsym(ParseState, allow_quotes? : Bool) -> Unit
+
+pub fn parse_import_path(ParseState) -> Unit
+
+pub fn parse_imports(ParseState, ParseStreamPosition, Kind) -> Unit
+
+pub fn parse_int_literal(String) -> JuliaLiteralValue
+
+pub fn parse_integer_literal(String, Kind) -> JuliaLiteralValue
+
+pub fn parse_invalid_ops(ParseState) -> Unit
+
+pub fn parse_iteration_specs(ParseState) -> Unit
+
+pub fn parse_juxtapose(ParseState) -> Unit
+
+pub fn parse_l_to_r(ParseState, (ParseState) -> Unit, (RawToken) -> Bool) -> Unit
+
+pub fn parse_lazy_cond(ParseState, (ParseState) -> Unit, (RawToken) -> Bool, (ParseState) -> Unit) -> Unit
+
+pub fn parse_macro_name(ParseState) -> Unit
+
+pub fn parse_nary(ParseState, (ParseState) -> Unit, delimiters~ : Array[Kind], closing~ : Array[Kind]) -> Bool
+
+pub fn parse_or(ParseState) -> Unit
+
+pub fn parse_output_fingerprint(ParseStream) -> String
+
+pub fn parse_output_node_count(ParseStream) -> Int32
+
+pub fn parse_pair(ParseState) -> Unit
+
+pub fn parse_paren(ParseState, check_identifiers? : Bool, has_unary_prefix? : Bool) -> Unit
+
+pub fn parse_pipe_gt(ParseState) -> Unit
+
+pub fn parse_pipe_lt(ParseState) -> Unit
+
+pub fn parse_production_syntax(String, String, version? : (Int32, Int32)) -> SyntaxNode
+
+pub fn parse_public(ParseState) -> Unit
+
+pub fn parse_r_to_l(ParseState, (ParseState) -> Unit, (RawToken) -> Bool, (ParseState) -> Unit) -> Unit
+
+pub fn parse_range(ParseState) -> Unit
+
+pub fn parse_rational(ParseState) -> Unit
+
+pub fn parse_recorded_cases(String) -> Array[RecordedParserCase]
+
+pub fn parse_resword(ParseState) -> Unit
+
+pub fn parse_shift(ParseState) -> Unit
+
+pub fn parse_space_separated_exprs(ParseState, macro_eats_newlines? : Bool) -> Int32
+
+pub fn parse_statement_green(String) -> GreenNode
+
+pub fn parse_statement_stream(String) -> ParseStream
+
+pub fn parse_statement_syntax(String) -> SyntaxNode
+
+pub fn parse_stmts(ParseState) -> Unit
+
+pub fn parse_string(ParseState, Bool) -> Unit
+
+pub fn parse_struct_field(ParseState) -> Unit
+
+pub fn parse_subtype_spec(ParseState) -> Unit
+
+pub fn parse_term(ParseState) -> Unit
+
+pub fn parse_toplevel(ParseState) -> Unit
+
+pub fn parse_uint_literal(String, Kind) -> JuliaLiteralValue
+
+pub fn parse_unary(ParseState) -> Unit
+
+pub fn parse_unary_prefix(ParseState, has_unary_prefix? : Bool) -> Unit
+
+pub fn parse_unary_subtype(ParseState) -> Unit
+
+pub fn parse_vect(ParseState, Kind, Bool) -> CatResult
+
+pub fn parse_where(ParseState, (ParseState) -> Unit) -> Unit
+
+pub fn parse_with_chains(ParseState, (ParseState) -> Unit, (RawToken) -> Bool, Array[Kind]) -> Unit
+
+pub fn peek_dotted_op_token(ParseState) -> (Bool, Bool, RawToken)
+
+pub fn peek_initial_reserved_words(ParseState) -> Bool
+
+pub fn peek_skip_newline_in_gen(ParseState, n? : Int32) -> Kind
+
+pub fn print_styled(String, fgcolor? : AnsiColor?, bgcolor? : AnsiColor?, href? : String?) -> String
+
+pub fn recover_tokens(ParseState, (ParseState, Kind) -> Bool, flags? : Int32, mark? : ParseStreamPosition?, error? : String) -> Unit
+
+pub fn release_positions(ParseStream, Array[ParseStreamPosition]) -> Unit
+
+pub fn remove_flags(Int32, Int32) -> Int32
+
+pub fn reparse_single_trivia_edit(ParseStream, String, Int32, Int32) -> ParseStream?
+
+pub fn reparse_top_level_prefix_edit(ParseStream, String, Int32, Int32) -> ParseStream?
+
+pub fn reset_node_head(RawGreenNode, Kind?, Int32?) -> SyntaxHead
+
+pub fn run_recorded_case(RecordedParserCase) -> String
+
+pub fn set_numeric_flags(Int32) -> Int32
+
+pub fn show_diagnostic(SourceFile, Diagnostic, color? : Bool) -> String
+
+pub fn show_diagnostics(SourceFile, Array[Diagnostic]) -> String
+
+pub fn syntax_node_to_expr(SyntaxNode, SourceBytes, context? : ExprContext) -> JExpr
+
+pub fn tokenize(String) -> Array[RawToken]
+
+pub fn tokenize_bytes(SourceBytes) -> Array[RawToken]
+
+pub fn unescape_julia_bytes(SourceBytes, Int32, Int32, char_mode? : Bool) -> DecodedLiteral
+
+pub let unicode_ccc_cps : Array[Int32]
+
+pub let unicode_ccc_values : Array[Int32]
+
+pub let unicode_compose_pairs : Array[(Int32, Int32, Int32)]
+
+pub let unicode_decomp_cps : Array[Int32]
+
+pub let unicode_decomp_data : Array[Int32]
+
+pub let unicode_decomp_offsets : Array[Int32]
+
+pub fn untokenize_head(SyntaxHead, orig_kind? : Kind?) -> String
+
+pub fn validate_literal_token(SourceBytes, Kind, Int32, Int32, Int32) -> Kind?
+
+pub fn validate_tokens(ParseStream) -> Unit
+
+pub fn was_eventually_call(ParseState) -> Bool
+
+// Errors
+
+// Types and methods
+pub(all) enum AnsiColor {
+  NamedColor(String)
+  IndexedColor(Int32)
+  RgbColor(Int32, Int32, Int32)
+}
+
+pub struct BracketOptions {
+  needs_parameters : Bool
+  is_tuple : Bool
+  is_block : Bool
+  is_paren_call : Bool
+  simple_interp : Bool
+  num_subexprs : Int32
+  num_semis : Int32
+  had_commas : Bool
+  had_splat : Bool
+  delim_flags : Int32
+  parameter_positions : Array[ParseStreamPosition]
+  maybe_grouping_parens : Bool
+  parsed_call : Bool
+  needs_parse_call : Bool
+  is_anon_func : Bool
+  ambiguous_parens : Bool
+  arrow_tuple : Bool
+}
+
+pub struct CatResult {
+  kind : Kind
+  flags : Int32
+  dim : Int32
+}
+
+pub struct DecodedLiteral {
+  text : String
+  bytes : Bytes
+  error_kind : Kind?
+  errors : Array[LiteralEscapeError]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Diagnostic {
+  first_byte : Int32
+  last_byte : Int32
+  level : DiagnosticLevel
+  message : String
+}
+pub fn Diagnostic::error(Int32, Int32, String) -> Self
+pub fn Diagnostic::first_byte(Self) -> Int32
+pub fn Diagnostic::is_error(Self) -> Bool
+pub fn Diagnostic::last_byte(Self) -> Int32
+pub fn Diagnostic::message(Self) -> String
+pub fn Diagnostic::warning(Int32, Int32, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub enum DiagnosticLevel {
+  Error
+  Warning
+  Note
+  Info
+}
+
+pub struct ExprContext {
+  filename : String?
+  first_line : Int32
+}
+pub fn ExprContext::new(filename? : String?, first_line? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FloatParseStatus {
+  FloatOk
+  FloatUnderflow
+  FloatOverflow
+}
+
+#derive(Eq, @debug.Debug)
+pub struct GreenNode {
+  head : SyntaxHead
+  start : Int32
+  span : Int32
+  orig_kind : Kind
+  children : Array[GreenNode]?
+}
+pub fn GreenNode::branch(SyntaxHead, Int32, Int32, Array[Self]) -> Self
+pub fn GreenNode::children(Self) -> Array[Self]?
+pub fn GreenNode::flags(Self) -> Int32
+pub fn GreenNode::from_raw_at(Array[RawGreenNode], Int32, Int32) -> Self
+pub fn GreenNode::head(Self) -> SyntaxHead
+pub fn GreenNode::is_leaf(Self) -> Bool
+pub fn GreenNode::kind(Self) -> Kind
+pub fn GreenNode::leaf(SyntaxHead, Int32, Int32, Kind) -> Self
+pub fn GreenNode::numchildren(Self) -> Int32
+pub fn GreenNode::span(Self) -> Int32
+pub fn GreenNode::to_sexpr(Self, source? : SourceBytes?) -> String
+
+pub struct GreenTreeCursor {
+  nodes : Array[RawGreenNode]
+  index : Int32
+  start : Int32
+}
+pub fn GreenTreeCursor::at(Array[RawGreenNode], Int32, Int32) -> Self
+pub fn GreenTreeCursor::byte_end(Self) -> Int32
+pub fn GreenTreeCursor::byte_start(Self) -> Int32
+pub fn GreenTreeCursor::children(Self) -> Array[Self]
+pub fn GreenTreeCursor::flags(Self) -> Int32
+pub fn GreenTreeCursor::head(Self) -> SyntaxHead
+pub fn GreenTreeCursor::is_leaf(Self) -> Bool
+pub fn GreenTreeCursor::kind(Self) -> Kind
+pub fn GreenTreeCursor::new(ParseStream) -> Self
+pub fn GreenTreeCursor::numchildren(Self) -> Int32
+pub fn GreenTreeCursor::span(Self) -> Int32
+
+pub enum JExpr {
+  ESymbol(String)
+  EString(String)
+  EBool(Bool)
+  EInt(String, String)
+  EFloat(String, String)
+  EChar(String)
+  ENothing
+  EQuote(JExpr)
+  ELine(Int32, String?)
+  EGlobalRef(String, String)
+  EExpr(String, Array[JExpr])
+  EUnknown(String)
+}
+pub fn JExpr::to_json(Self) -> String
+
+#derive(@debug.Debug)
+pub enum JuliaLiteralValue {
+  SymbolValue(String)
+  IntegerValue(String, String)
+  FloatValue(String, Bool)
+  CharValue(String)
+  StringValue(String)
+  BoolValue(Bool)
+  ErrorValue
+}
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct Kind {
+  value : Int32
+}
+pub fn Kind::from_int(Int32) -> Self
+pub fn Kind::from_name(String) -> Self?
+pub fn Kind::name(Self) -> String
+pub fn Kind::to_int(Self) -> Int32
+
+pub struct Lexer {
+  source : SourceBytes
+  mut token_start : Int32
+  mut last_token : Kind
+  string_states : Array[StringState]
+  mut c1 : Int32
+  mut c2 : Int32
+  mut c3 : Int32
+  mut c4 : Int32
+  mut p1 : Int32
+  mut p2 : Int32
+  mut p3 : Int32
+  mut p4 : Int32
+}
+pub fn Lexer::new(SourceBytes) -> Self
+pub fn Lexer::new_at(SourceBytes, Int32) -> Self
+
+pub struct LiteralEscapeError {
+  first : Int32
+  last : Int32
+  message : String
+}
+
+pub struct ParseState {
+  stream : ParseStream
+  range_colon_enabled : Bool
+  space_sensitive : Bool
+  for_generator : Bool
+  end_symbol : Bool
+  whitespace_newline : Bool
+  where_enabled : Bool
+  paren_content_byte_index : Int32
+}
+pub fn ParseState::bump(Self, flags? : Int32, skip_newlines? : Bool?, remap_kind? : Kind, error? : String?) -> ParseStreamPosition
+pub fn ParseState::bump_invisible(Self, Kind, flags? : Int32, error? : String?) -> ParseStreamPosition
+pub fn ParseState::bump_trivia(Self, flags? : Int32, skip_newlines? : Bool, error? : String?) -> ParseStreamPosition
+pub fn ParseState::emit(Self, ParseStreamPosition, Kind, flags? : Int32, error? : String?, warning? : String?) -> ParseStreamPosition
+pub fn ParseState::emit_diagnostic(Self, error? : String?, warning? : String?, whitespace? : Bool) -> Unit
+pub fn ParseState::emit_diagnostic_range(Self, ParseStreamPosition, end_mark? : ParseStreamPosition?, error? : String?, warning? : String?) -> Unit
+pub fn ParseState::new(ParseStream) -> Self
+pub fn ParseState::normal_context(Self) -> Self
+pub fn ParseState::peek(Self, n? : Int32, skip_newlines? : Bool?) -> Kind
+pub fn ParseState::peek_token(Self, n? : Int32, skip_newlines? : Bool?) -> RawToken
+pub fn ParseState::position(Self) -> ParseStreamPosition
+pub fn ParseState::reset_node(Self, ParseStreamPosition, kind? : Kind?, flags? : Int32?) -> Unit
+pub fn ParseState::with_options(Self, range_colon_enabled? : Bool?, space_sensitive? : Bool?, for_generator? : Bool?, end_symbol? : Bool?, whitespace_newline? : Bool?, where_enabled? : Bool?, paren_content_byte_index? : Int32?) -> Self
+pub fn ParseState::with_space_sensitive(Self) -> Self
+
+pub struct ParseStream {
+  source_bytes : SourceBytes
+  lexer : Lexer
+  lookahead : Array[RawToken]
+  mut lookahead_index : Int32
+  output : Array[RawGreenNode]
+  mut next_byte : Int32
+  diagnostics : Array[Diagnostic]
+  mut peek_count : Int32
+  mut last_peek_had_whitespace : Bool
+  mut parser_steps : Int32
+  version : (Int32, Int32)
+  // private fields
+}
+pub fn ParseStream::at_end(Self) -> Bool
+pub fn ParseStream::bump(Self, flags? : Int32, skip_newlines? : Bool, remap_kind? : Kind, error? : String?) -> ParseStreamPosition
+pub fn ParseStream::bump_glue(Self, Kind, flags? : Int32) -> ParseStreamPosition
+pub fn ParseStream::bump_invisible(Self, Kind, flags? : Int32, error? : String?) -> ParseStreamPosition
+pub fn ParseStream::bump_trivia(Self, flags? : Int32, skip_newlines? : Bool, error? : String?) -> ParseStreamPosition
+pub fn ParseStream::diagnostics(Self) -> Array[Diagnostic]
+pub fn ParseStream::emit(Self, ParseStreamPosition, Kind, flags? : Int32, error? : String?, warning? : String?) -> ParseStreamPosition
+pub fn ParseStream::emit_diagnostic_at_token(Self, whitespace? : Bool, error? : String?, warning? : String?) -> Unit
+pub fn ParseStream::emit_diagnostic_range(Self, Int32, Int32, error? : String?, warning? : String?) -> Unit
+pub fn ParseStream::empty_bang(Self) -> Unit
+pub fn ParseStream::first_byte(Self) -> Int32
+pub fn ParseStream::from_bytes(SourceBytes, version? : (Int32, Int32)) -> Self
+pub fn ParseStream::last_byte(Self) -> Int32
+pub fn ParseStream::last_non_whitespace_byte(Self) -> Int32
+pub fn ParseStream::last_orig_kind(Self) -> Kind
+pub fn ParseStream::lookahead_token_first_byte(Self, Int32) -> Int32
+pub fn ParseStream::lookahead_token_last_byte(Self, Int32) -> Int32
+pub fn ParseStream::new(String, version? : (Int32, Int32)) -> Self
+pub fn ParseStream::next_byte(Self) -> Int32
+pub fn ParseStream::next_index(Self) -> Int32
+pub fn ParseStream::output_nodes(Self) -> Array[RawGreenNode]
+pub fn ParseStream::peek(Self, n? : Int32, skip_newlines? : Bool) -> Kind
+pub fn ParseStream::peek_behind(Self, pos? : ParseStreamPosition?, skip_trivia? : Bool, skip_parens? : Bool) -> SyntaxHead
+pub fn ParseStream::peek_behind_pos(Self, skip_trivia? : Bool, skip_parens? : Bool) -> ParseStreamPosition
+pub fn ParseStream::peek_full_token(Self, n? : Int32, skip_newlines? : Bool) -> RawToken
+pub fn ParseStream::peek_token(Self, n? : Int32, skip_newlines? : Bool) -> RawToken
+pub fn ParseStream::position(Self) -> ParseStreamPosition
+pub fn ParseStream::preceding_whitespace(Self, RawToken) -> Bool
+pub fn ParseStream::reset_node(Self, ParseStreamPosition, kind? : Kind?, flags? : Int32?) -> Unit
+pub fn ParseStream::steal_token_bytes(Self, ParseStreamPosition, Int32) -> Bool
+pub fn ParseStream::text_bytes(Self) -> SourceBytes
+pub fn ParseStream::token_first_byte(Self, RawToken) -> Int32
+pub fn ParseStream::unsafe_textbuf(Self) -> SourceBytes
+pub fn ParseStream::with_start_index(String, Int32, version? : (Int32, Int32)) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ParseStreamPosition {
+  byte_index : Int32
+  node_index : Int32
+}
+
+pub struct RawGreenNode {
+  head : SyntaxHead
+  byte_span : Int32
+  node_span_or_orig_kind : Int32
+  orig_kind : Kind
+}
+pub fn RawGreenNode::flags(Self) -> Int32
+pub fn RawGreenNode::is_nonterminal(Self) -> Bool
+pub fn RawGreenNode::is_terminal(Self) -> Bool
+pub fn RawGreenNode::kind(Self) -> Kind
+pub fn RawGreenNode::node_span(Self) -> Int32
+pub fn RawGreenNode::nonterminal(Kind, Int32, Int32, Int32) -> Self
+pub fn RawGreenNode::orig_kind(Self) -> Kind
+pub fn RawGreenNode::terminal(Kind, Int32, Int32, Kind) -> Self
+
+pub(all) struct RawToken {
+  kind : Kind
+  start : Int32
+  end : Int32
+  precedence : Int32
+  mut preceding_whitespace : Bool
+}
+
+pub struct RecordedParserCase {
+  production : String
+  input : String
+  expected : String?
+  regex : Bool
+  version : (Int32, Int32)?
+}
+
+pub(all) struct SourceBytes {
+  bytes : Bytes
+}
+pub fn SourceBytes::byte(Self, Int32) -> Int32
+pub fn SourceBytes::decode_at(Self, Int32) -> (Int32, Int32)
+pub fn SourceBytes::from_bytes(Bytes) -> Self
+pub fn SourceBytes::length(Self) -> Int32
+pub fn SourceBytes::new(String) -> Self
+pub fn SourceBytes::slice(Self, Int32, Int32) -> String
+
+pub struct SourceFile {
+  code : String
+  bytes : SourceBytes
+  byte_offset : Int32
+  filename : String?
+  first_line : Int32
+  line_starts : Array[Int32]
+}
+pub fn SourceFile::byte(Self, Int32) -> Int32
+pub fn SourceFile::byte_slice(Self, Int32, Int32) -> String
+pub fn SourceFile::char_range_of_node(Self, SyntaxNode) -> (Int32, Int32)
+pub fn SourceFile::filename(Self) -> String
+pub fn SourceFile::firstindex(Self) -> Int32
+pub fn SourceFile::from_source_bytes(SourceBytes, filename? : String?, first_line? : Int32, first_index? : Int32) -> Self
+pub fn SourceFile::highlight_range(Self, Int32, Int32, context_lines_before? : Int32, context_lines_inner? : Int32, context_lines_after? : Int32, note? : String?) -> String
+pub fn SourceFile::lastindex(Self) -> Int32
+pub fn SourceFile::new(String, filename? : String?, first_line? : Int32, first_index? : Int32) -> Self
+pub fn SourceFile::nextind(Self, Int32) -> Int32
+pub fn SourceFile::slice(Self, Int32, Int32) -> String
+pub fn SourceFile::source_line(Self, Int32) -> Int32
+pub fn SourceFile::source_line_index(Self, Int32) -> Int32
+pub fn SourceFile::source_line_range(Self, Int32, context_lines_before? : Int32, context_lines_after? : Int32) -> (Int32, Int32)
+pub fn SourceFile::source_location(Self, Int32) -> (Int32, Int32)
+pub fn SourceFile::sourcetext(Self) -> String
+pub fn SourceFile::thisind(Self, Int32) -> Int32
+
+pub struct StringState {
+  triplestr : Bool
+  raw : Bool
+  delim : Int32
+  paren_depth : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SyntaxHead {
+  kind : Kind
+  flags : Int32
+}
+pub fn SyntaxHead::flags(Self) -> Int32
+pub fn SyntaxHead::kind(Self) -> Kind
+pub fn SyntaxHead::new(Kind, flags? : Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct SyntaxNode {
+  head : SyntaxHead
+  start : Int32
+  span : Int32
+  orig_kind : Kind
+  val : String?
+  children : Array[SyntaxNode]?
+}
+pub fn SyntaxNode::byte_range(Self) -> (Int32, Int32)
+pub fn SyntaxNode::children(Self) -> Array[Self]?
+pub fn SyntaxNode::head(Self) -> SyntaxHead
+pub fn SyntaxNode::is_leaf(Self) -> Bool
+pub fn SyntaxNode::kind(Self) -> Kind
+pub fn SyntaxNode::numchildren(Self) -> Int32
+pub fn SyntaxNode::source_line(Self, SourceFile) -> Int32
+pub fn SyntaxNode::source_location(Self, SourceFile) -> (Int32, Int32)
+pub fn SyntaxNode::sourcetext(Self, SourceFile) -> String
+pub fn SyntaxNode::span(Self) -> Int32
+pub fn SyntaxNode::start(Self) -> Int32
+pub fn SyntaxNode::to_sexpr(Self, show_kind? : Bool) -> String
+
+pub(all) struct Token {
+  head : SyntaxHead
+  first_byte : Int32
+  last_byte : Int32
+}
+pub fn Token::flags(Self) -> Int32
+pub fn Token::kind(Self) -> Kind
+pub fn Token::range(Self) -> (Int32, Int32)
+pub fn Token::untokenize(Self, SourceBytes) -> String
+
+// Type aliases
+pub type ParserFn = (ParseState) -> Unit
+
+// Traits

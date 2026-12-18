@@ -1,0 +1,279 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/julia_lowering"
+
+import {
+  "username/julia_syntax",
+  "username/julia_syntax/expr",
+}
+
+// Values
+pub fn last_statement(@expr.Value) -> @expr.Value
+
+pub fn lower_expr(@expr.Value) -> LinearIR
+
+pub fn lower_expr_with_source(@expr.Value, String) -> LinearIR
+
+pub fn lower_expr_with_source_info(@expr.Value, String, first_line? : Int32, filename? : String, flisp_compat? : Bool) -> LinearIR
+
+pub fn parse_source_value(String, filename? : String, first_line? : Int32, version? : (Int32, Int32)) -> @expr.Value?
+
+pub fn print_ir(LinearIR, module_name? : String, method_filter? : String) -> String
+
+pub fn render_lowering_diagnostic(LoweringDiagnostic, String, filename? : String, first_line? : Int32, full_source? : String, absolute_line? : Int32?) -> String
+
+pub fn reset_lowering_counters() -> Unit
+
+pub fn validate_lowering(@expr.Value) -> Array[LoweringDiagnostic]
+
+pub fn value_from_jexpr(@julia_syntax.JExpr) -> @expr.Value
+
+// Errors
+
+// Types and methods
+pub(all) struct BindingInfo {
+  id : Int32
+  name : String
+  mut kind : String
+  mut is_internal : Bool
+  mut is_ssa : Bool
+  mut is_read : Bool
+  mut is_called : Bool
+  mut is_assigned : Bool
+  mut is_assigned_once : Bool
+  mut is_captured : Bool
+  mut is_always_defined : Bool
+  mut unboxed : Bool
+  lambda_id : Int32
+}
+
+pub(all) struct Bindings {
+  info : Array[BindingInfo]
+  codeinfo_assignments : Map[Int32, Int32]
+}
+pub fn Bindings::new() -> Self
+
+pub struct FinallyAction {
+  on_exit : String
+  value : SyntaxTree?
+}
+
+pub struct FinallyFrame {
+  tagvar : SyntaxTree
+  end_label : Int32
+  handler_depth : Int32
+  catch_depth : Int32
+  actions : Array[FinallyAction]
+}
+
+pub(all) struct LambdaBindings {
+  self_id : Int32
+  scope_id : Int32
+  locals_capt : Map[Int32, Bool]
+}
+
+pub(all) struct LinearIR {
+  mut statements : Array[SyntaxTree]
+  slots : Array[String]
+  mut is_toplevel_thunk : Bool
+  mut code_info : Bool
+  mut slot_header : String
+  mut source_location : Int32
+  mut slot_infos : Array[SlotInfo]
+  mut slot_id_mapping : Array[Int32]
+  mut binding_slot_mapping : Map[Int32, Int32]
+  mut isva : Bool
+  mut module_name : String
+}
+pub fn LinearIR::binding_slot_mapping(Self) -> Map[Int32, Int32]
+pub fn LinearIR::is_vararg(Self) -> Bool
+pub fn LinearIR::module_name(Self) -> String
+pub fn LinearIR::new() -> Self
+pub fn LinearIR::slot_id_mapping(Self) -> Array[Int32]
+pub fn LinearIR::slot_infos(Self) -> Array[SlotInfo]
+pub fn LinearIR::statements(Self) -> Array[SyntaxTree]
+
+pub(all) struct LinearStatement {
+  tree : SyntaxTree
+}
+
+pub struct LoweringContext {
+  context_id : Int32
+  module_name : String
+  mut bindings : Bindings
+  lambda_bindings : LambdaBindings
+  slot_binding_ids : Map[Int32, Int32]
+  binding_slot_ids : Map[Int32, Int32]
+  predeclared_binding_ids : Map[String, Int32]
+  pending_source_assignments : Map[String, Int32]
+  slots : Array[String]
+  slot_ids : Map[String, Int32]
+  slot_always_defined : Map[Int32, Bool]
+  slot_ssa_binding : Map[Int32, Bool]
+  slot_types : Map[Int32, @expr.Value]
+  slot_read : Map[Int32, Bool]
+  slot_codeinfo_read : Map[Int32, Bool]
+  slot_assignment_count : Map[Int32, Int32]
+  slot_argument : Map[Int32, Bool]
+  slot_is_remapped_argument : Map[Int32, Bool]
+  slot_remap_origin : Map[Int32, Int32]
+  slot_nospecialize : Map[Int32, Bool]
+  slot_called : Map[Int32, Bool]
+  slot_internal : Map[Int32, Bool]
+  slot_late_internal : Map[Int32, Bool]
+  slot_function_binding : Map[Int32, Bool]
+  slot_argument_order : Array[Int32]
+  slot_display_ids : Map[Int32, Int32]
+  static_parameters : Map[String, Int32]
+  typevar_values : Map[String, SyntaxTree]
+  mut next_label : Int32
+  mut next_ssa : Int32
+  next_closure_id : Int32
+  mut hard_scope_depth : Int32
+  break_labels : Array[Int32]
+  break_value_slots : Array[SyntaxTree]
+  continue_labels : Array[Int32]
+  symbolic_labels : Map[String, Int32]
+  handler_tokens : Array[SyntaxTree]
+  catch_tokens : Array[SyntaxTree]
+  finally_frames : Array[FinallyFrame]
+  mut return_type : SyntaxTree?
+  scope_marks : Array[Int32]
+  undo_bindings : Array[(String, Int32?)]
+  destructuring_state_slots : Array[SyntaxTree]
+  captured_names : Array[String]
+  captured_indices : Map[String, Int32]
+  closure_capture_fields : Map[String, Int32]
+  closure_capture_order : Array[String]
+  closure_capture_indices : Map[String, Int32]
+  closure_capture_sparams : Array[String]
+  nested_captured_names : Array[String]
+  initialized_captures : Map[String, Bool]
+  mut ctor_struct_name : String
+  mut ctor_self_available : Bool
+  mut ctor_field_types : Array[@expr.Value]
+  mut ctor_typevar_names : Array[String]
+  mut ctor_pending_count : Int32
+  ctor_typevar_local_ids : Array[Int32]
+  ctor_convert_temp_ids : Array[Int32]
+  let_binding_ids : Array[Int32]
+  ctor_new_temps : Array[SyntaxTree]
+  mut new_splat_conversion : Bool
+  mut in_struct_type_info : Bool
+  mut in_typegroup_def : Bool
+  mut source_text : String
+  source_line_offset : Int32
+  mut source_first_line : Int32
+  mut source_filename : String
+  mut flisp_compat : Bool
+  mut index_array : SyntaxTree?
+  mut index_position : Int32
+  mut index_count : Int32
+  mut outer_ctx : LoweringContext?
+  mut function_name : String
+  mut in_function_method : Bool
+  mut is_keyword_method_body : Bool
+  mut keyword_body_ref_name : String?
+  mut closure_self_name : String
+  locally_assigned_names : Array[String]
+  static_assignment_counts : Map[String, Int32]
+  implicit_assignment_names : Array[String]
+  explicit_local_ids : Map[Int32, Bool]
+  slot_force_implicit : Map[Int32, Bool]
+  mut next_loop_group : Int32
+  active_loop_groups : Array[Int32]
+  loop_group_newvar_offsets : Map[Int32, Int32]
+  slot_group : Map[Int32, Int32]
+  slot_structural : Map[Int32, Bool]
+  slot_tail_temp : Map[Int32, Bool]
+  default_assignment_names : Array[String]
+  closure_boxed_ids : Map[Int32, Bool]
+  closure_undef_ids : Map[String, Int32]
+  forward_function_names : Array[String]
+  mut generator_lift_ctx : LoweringContext?
+  mut generator_lift_ir : LinearIR?
+  mut loop_definition_ir : LinearIR?
+  mut generator_outer_names : Array[String]
+  generator_capture_slot_ids : Map[String, Int32]
+  typed_comprehension_stack : Array[(SyntaxTree, SyntaxTree, SyntaxTree)]
+  typed_comprehension_iters : Map[String, SyntaxTree]
+}
+pub fn LoweringContext::new(module_name? : String) -> Self
+
+pub struct LoweringDiagnostic {
+  message : String
+  line : Int32
+  span_line : Int32
+  target_kind : String
+  target_name : String
+  target_index : Int32
+  target_subindex : Int32
+  span_kind : String
+  macro_name : String
+}
+pub fn LoweringDiagnostic::line(Self) -> Int32
+pub fn LoweringDiagnostic::message(Self) -> String
+pub fn LoweringDiagnostic::target_kind(Self) -> String
+
+pub(all) struct SlotInfo {
+  name : String
+  is_argument : Bool
+  is_read : Bool
+  is_single_assign : Bool
+  is_called : Bool
+  is_nospecialize : Bool
+  is_late_internal : Bool
+  is_captured : Bool
+}
+pub fn SlotInfo::is_argument(Self) -> Bool
+pub fn SlotInfo::is_called(Self) -> Bool
+pub fn SlotInfo::is_captured(Self) -> Bool
+pub fn SlotInfo::is_late_internal(Self) -> Bool
+pub fn SlotInfo::is_nospecialize(Self) -> Bool
+pub fn SlotInfo::is_read(Self) -> Bool
+pub fn SlotInfo::is_single_assign(Self) -> Bool
+pub fn SlotInfo::name(Self) -> String
+
+type StaticMacro
+
+pub struct StaticMacroEnvironment {
+  definitions : Map[String, Array[StaticMacro]]
+}
+pub fn StaticMacroEnvironment::collect_preamble(Self, @expr.Value) -> Unit
+pub fn StaticMacroEnvironment::expand(Self, @expr.Value) -> @expr.Value
+pub fn StaticMacroEnvironment::new() -> Self
+
+pub(all) struct SyntaxTree {
+  head : String
+  value : String?
+  children : Array[SyntaxTree]?
+  code_info : LinearIR?
+  binding_id : Int32
+  mut literal : @expr.Value?
+  runtime_type : String?
+  runtime_text : String?
+  runtime_quoted : Bool
+  global_module : String?
+  runtime_symbol : Bool
+}
+pub fn SyntaxTree::children(Self) -> Array[Self]
+pub fn SyntaxTree::code_info(LinearIR) -> Self
+pub fn SyntaxTree::code_info_value(Self) -> LinearIR?
+pub fn SyntaxTree::global_module(Self) -> String?
+pub fn SyntaxTree::head(Self) -> String
+pub fn SyntaxTree::is_runtime_symbol(Self) -> Bool
+pub fn SyntaxTree::labeled_node(String, String, Array[Self]) -> Self
+pub fn SyntaxTree::leaf(String, value? : String) -> Self
+pub fn SyntaxTree::literal_value(Self) -> @expr.Value?
+pub fn SyntaxTree::node(String, Array[Self]) -> Self
+pub fn SyntaxTree::opaque_code_info(LinearIR) -> Self
+pub fn SyntaxTree::runtime_value(Self) -> (String, String, Bool)?
+pub fn SyntaxTree::slot_binding_id(Self) -> Int32
+pub fn SyntaxTree::value_option(Self) -> String
+pub fn SyntaxTree::with_global_module(Self, String) -> Self
+pub fn SyntaxTree::with_runtime_symbol(Self) -> Self
+pub fn SyntaxTree::with_runtime_value(Self, String, String, quoted? : Bool) -> Self
+
+// Type aliases
+pub type IdTag = Int32
+
+// Traits

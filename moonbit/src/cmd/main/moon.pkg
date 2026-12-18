@@ -1,0 +1,17 @@
+import {
+  "username/julia_syntax" @jl,
+  "username/julia_syntax/julia_lowering",
+  "username/julia_syntax/julia_compiler",
+  "username/julia_syntax/julia_lint",
+  "username/julia_syntax/julia_lsp",
+  "username/julia_syntax/julia_test" @jtest,
+  "username/julia_syntax/expr",
+  "moonbitlang/x/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+}
+
+pkgtype(kind: "executable")

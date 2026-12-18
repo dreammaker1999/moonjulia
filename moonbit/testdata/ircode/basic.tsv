@@ -1,0 +1,48 @@
+ircode_basic	1	-		YXJpdGg=		Zih4OjpJbnQ2NCk9eCsx		1		
+ircode_basic	2	-		bG9jYWw=		Zih4OjpGbG9hdDY0KT0oeT14KjIuMDsgeSk=		1		
+ircode_basic	3	-		cmVhc3NpZ24=		Zih4OjpJbnQ2NCk9KHM9MDsgcz1zK3g7IHMp		1		
+ircode_basic	4	-		dHdvbG9jYWxz		Zih4OjpJbnQ2NCk9KHk9eCsxOyB6PXkqMjsgeik=		1		
+ircode_basic	5	-		dHVwbGVpbmRleA==		Zih4OjpJbnQ2NCk9KHQ9KHgsMS4wKTsgdFsxXSk=		1		
+ircode_basic	6	-		YXJyYXlpbmRleA==		Zih4OjpJbnQ2NCk9KGE9W3gseCsxXTsgYVsxXSk=		1		
+ircode_basic	7	-		Y2FsbHVzZXI=	Zyh4OjpJbnQ2NCk9eCsx	Zih4OjpJbnQ2NCk9Zyh4KQ==		1		
+ircode_basic	8	-		bm90aGluZw==		ZigpPW5vdGhpbmc=		1		
+ircode_cfg	9	-		ZWFybHlyZXR1cm4=		Zih4OjpJbnQ2NCk9eD4wID8geCA6IC14		1		
+ircode_cfg	10	-		aWZyZXR1cm5z		Zih4OjpCb29sLHk6OkludDY0KT14ID8geSsxIDogeS0x		1		
+ircode_cfg	11	-		YnJhbmNobG9jYWw=		Zih4OjpCb29sLHk6OkludDY0KT0oaWYgeDsgcmV0dXJuIHkrMTsgZW5kOyB5LTEp		1		
+ircode_cfg	12	-		am9pbg==		Zih4OjpCb29sLHk6OkludDY0KT0oej0wOyBpZiB4OyB6PXkrMTsgZWxzZTsgej15LTE7IGVuZDsgeik=		1		
+ircode_loop	13	-		d2hpbGUtc2ltcGxl		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyB4LT0xOyBlbmQ7IHMp		1		Int64
+ircode_loop	14	-		d2hpbGUtYWNjdW0=		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyBzPXMreDsgeC09MTsgZW5kOyBzKQ==		1		Int64
+ircode_control	15	-		Zm9yLXN1bQ==		ZihuOjpJbnQ2NCk9KHM9MDsgZm9yIGk9MTpuOyBzKz1pOyBlbmQ7IHMp		1		Int64
+ircode_control	16	-		d2hpbGUtYnJlYWs=		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyB4LT0xOyBpZiB4PT0yOyBicmVhazsgZW5kOyBzKz0xOyBlbmQ7IHMp		1		Int64
+ircode_control	17	-		bmVzdGVkLWlm		Zih4OjpCb29sLHk6OkJvb2wsejo6SW50NjQpPShyPTA7IGlmIHg7IGlmIHk7IHI9MTsgZWxzZTsgcj0yOyBlbmQ7IGVsc2U7IHI9MzsgZW5kOyByKQ==		1		Bool,Bool,Int64
+ircode_extra	18	-		Zm9yLXR3bw==		ZihuOjpJbnQ2NCk9KHM9MDsgdD0wOyBmb3IgaT0xOm47IHMrPWk7IHQrPWkqaTsgZW5kOyBzK3Qp		1		Int64
+ircode_extra	19	-		Zm9yLWJyZWFr		ZihuOjpJbnQ2NCk9KHM9MDsgZm9yIGk9MTpuOyBpZiBpPT0zOyBicmVhazsgZW5kOyBzKz1pOyBlbmQ7IHMp		1		Int64
+ircode_extra	20	-		Zm9yLWNvbnRpbnVl		ZihuOjpJbnQ2NCk9KHM9MDsgZm9yIGk9MTpuOyBpZiBpPT0yOyBjb250aW51ZTsgZW5kOyBzKz1pOyBlbmQ7IHMp		1		Int64
+ircode_extra	21	-		bmVzdGVkLWZvcg==		ZihuOjpJbnQ2NCk9KHM9MDsgZm9yIGk9MTpuOyBmb3Igaj0xOm47IHMrPWkrajsgZW5kOyBlbmQ7IHMp		1		Int64
+ircode_extra	22	-		d2hpbGUtbmVzdGVkLWlm		Zih4OjpJbnQ2NCk9KHM9MDsgd2hpbGUgeD4wOyBpZiB4JTI9PTA7IHMrPXg7IGVsc2U7IHMrPTE7IGVuZDsgeC09MTsgZW5kOyBzKQ==		1		Int64
+ircode_extra	23	-		Zm9yLXR1cGxlLXJlc3VsdA==		ZihuOjpJbnQ2NCk9KHM9MDsgZm9yIGk9MTpuOyBzKz1pOyBlbmQ7IChzLGkpKQ==		1		Int64
+ircode_try	24	-		cGhpYy1vbmUtc2xvdA==		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IGVycm9yKCJ4Iik7IGNhdGNoOyBzOyBlbmQp		1		Int64
+ircode_try	25	-		cGhpYy10d28tc2xvdHM=		Zih4OjpJbnQ2NCk9KHM9eDsgdD14KzE7IHRyeSBlcnJvcigieCIpOyBjYXRjaDsgcyt0OyBlbmQp		1		Int64
+ircode_try	26	-		cGhpYy13cml0ZS1pbi10cnk=		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IHM9cysxOyBlcnJvcigieCIpOyBjYXRjaDsgczsgZW5kKQ==		1		Int64
+ircode_try	27	-		cGhpYy1tZXJnZS1hZnRlcg==		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IGVycm9yKCJ4Iik7IGNhdGNoOyBzPTA7IGVuZDsgcysxKQ==		1		Int64
+ircode_try	28	-		cGhpYy11bmRlZg==		Zih4OjpJbnQ2NCk9KGxvY2FsIHM7IHRyeSBlcnJvcigieCIpOyBjYXRjaDsgQGlzZGVmaW5lZChzKSA/IHMgOiAwOyBlbmQp		1		Int64
+ircode_try	29	-		cGhpYy10d28tdXBzaWxvbnM=		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IHM9MjsgZXJyb3IoIngiKTsgY2F0Y2g7IHM7IGVuZCk=		1		Int64
+ircode_try	30	-		dHJ5LW1heXRocm93		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IGlmIHg+MDsgZXJyb3IoIngiKSBlbmQ7IHMrPTE7IGNhdGNoOyBzPTA7IGVuZDsgcyk=		1		Int64
+ircode_try	31	-		dHJ5LW5lc3RlZC1lcnJvcg==		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IHRyeSBlcnJvcigieCIpOyBjYXRjaDsgcz0xOyBlbmQ7IGVycm9yKCJ5Iik7IGNhdGNoOyBzOyBlbmQp		1		Int64
+ircode_try	32	-		dHJ5LWNhdGNoLXJlYWQtYmVmb3JlLXdyaXRl		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IHM9cysxOyBlcnJvcigieCIpOyBjYXRjaDsgcz1zKzI7IGVuZDsgcyk=		1		Int64
+ircode_try	33	-		cGhpYy10d28tdGhyb3ctc2l0ZXM=		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IGlmIHg+MDsgZXJyb3IoImEiKSBlbHNlOyBlcnJvcigiYiIpIGVuZDsgY2F0Y2g7IHM7IGVuZCk=		1		Int64
+ircode_try	34	-		cGhpYy1icmFuY2gtd3JpdGU=		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IGlmIHg+MDsgcz0xIGVsc2U7IHM9MiBlbmQ7IGVycm9yKCJ4Iik7IGNhdGNoOyBzOyBlbmQp		1		Int64
+ircode_try	35	-		cGhpYy1jYXRjaC1ub3JtYWwtcmV0dXJu		Zih4OjpJbnQ2NCk9KHM9eDsgdHJ5IGVycm9yKCJ4Iik7IGNhdGNoOyBzOyBlbmQp		1		Int64
+ircode_undef	36	-		cGhpYy11bmRlZi1tZXJnZS1pc2RlZmluZWQ=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogbG9jYWwgcwogdHJ5CiAgIGlmIHggPiAwCiAgICAgZXJyb3IoImEiKQogICBlbHNlCiAgICAgcyA9IHgKICAgICBlcnJvcigiYiIpCiAgIGVuZAogY2F0Y2gKICAgQGlzZGVmaW5lZChzKSA/IHMgOiAwCiBlbmQKZW5k		1		Int64
+ircode_undef	37	-		cGhpYy11bmRlZi1tZXJnZS1yZWFk		Zih4OjpJbnQ2NCkgPSBiZWdpbgogbG9jYWwgcwogdHJ5CiAgIGlmIHggPiAwCiAgICAgZXJyb3IoImEiKQogICBlbHNlCiAgICAgcyA9IHgKICAgICBlcnJvcigiYiIpCiAgIGVuZAogY2F0Y2gKICAgcwogZW5kCmVuZA==		1		Int64
+ircode_undef	38	-		cGhpYy1kZWZpbmVkLWJlZm9yZS1hbnktdGhyb3c=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICBpZiB4ID4gMAogICAgIGVycm9yKCJhIikKICAgZWxzZQogICAgIHMgPSAyCiAgICAgZXJyb3IoImIiKQogICBlbmQKIGNhdGNoCiAgIEBpc2RlZmluZWQocykgPyBzIDogMAogZW5kCmVuZA==		1		Int64
+ircode_finally	39	-		ZmluYWxseS1ub3JtYWw=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICB4ICsgMQogZmluYWxseQogICBzID0gMgogZW5kCiBzCmVuZAo=		1		Int64
+ircode_finally	40	-		ZmluYWxseS1lcnJvcg=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICBlcnJvcigieCIpCiBmaW5hbGx5CiAgIHMgPSAyCiBlbmQKIHMKZW5kCg==		1		Int64
+ircode_finally	41	-		Y2F0Y2gtZmluYWxseQ=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICBlcnJvcigieCIpCiBjYXRjaAogICBzID0gMQogZmluYWxseQogICBzID0gMgogZW5kCiBzCmVuZAo=		1		Int64
+ircode_finally	42	-		ZmluYWxseS1yZXR1cm4=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogdHJ5CiAgIHJldHVybiB4CiBmaW5hbGx5CiAgIHkgPSAyCiBlbmQKZW5kCg==		1		Int64
+ircode_finally	43	-		ZmluYWxseS1sb29w		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IDAKIHdoaWxlIHggPiAwCiAgIHRyeQogICAgIHggLT0gMQogICBmaW5hbGx5CiAgICAgcyArPSAxCiAgIGVuZAogZW5kCiBzCmVuZAo=		1		Int64
+ircode_finally	44	-		ZmluYWxseS1uZXN0ZWQtZXJyb3I=		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICB0cnkKICAgICBlcnJvcigiYSIpCiAgIGZpbmFsbHkKICAgICBzID0gMQogICBlbmQKIGZpbmFsbHkKICAgcyA9IDIKIGVuZAogcwplbmQK		1		Int64
+ircode_handler	45	-		aW5uZXItZmluYWxseS10by1vdXRlci1jYXRjaA==		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICB0cnkKICAgICBlcnJvcigiYSIpCiAgIGZpbmFsbHkKICAgICBzID0gMQogICBlbmQKIGNhdGNoCiAgIHMKIGVuZAplbmQK		1		Int64
+ircode_handler	46	-		ZmluYWxseS10aHJvdy10by1vdXRlci1jYXRjaA==		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICB0cnkKICAgICBlcnJvcigiYSIpCiAgIGZpbmFsbHkKICAgICBzID0gMQogICAgIGVycm9yKCJiIikKICAgZW5kCiBjYXRjaAogICBzCiBlbmQKZW5kCg==		1		Int64
+ircode_handler	47	-		Y2F0Y2gtZmluYWxseS1yZWFkLWluLWNhdGNo		Zih4OjpJbnQ2NCkgPSBiZWdpbgogbG9jYWwgcwogdHJ5CiAgIGVycm9yKCJhIikKIGNhdGNoCiAgIHMgPSAxCiBmaW5hbGx5CiAgIHMgPSAyCiBlbmQKIHMKZW5kCg==		1		Int64
+ircode_handler	48	-		bmVzdGVkLWNhdGNoLXRvLW91dGVy		Zih4OjpJbnQ2NCkgPSBiZWdpbgogcyA9IHgKIHRyeQogICB0cnkKICAgICBlcnJvcigiYSIpCiAgIGNhdGNoCiAgICAgcyA9IDEKICAgICBlcnJvcigiYiIpCiAgIGVuZAogY2F0Y2gKICAgcwogZW5kCmVuZAo=		1		Int64

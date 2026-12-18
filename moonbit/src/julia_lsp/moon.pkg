@@ -1,0 +1,33 @@
+import {
+  "username/julia_syntax",
+  "username/julia_syntax/julia_lint",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/x/crypto",
+  "moonbitlang/x/fs",
+  "moonbitlang/core/env",
+  "mizchi/ripple",
+}
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+} for "wbtest"
+
+options(
+  "native-stub": [ "stdio_stub.c" ],
+  targets: {
+    "stdio_native.mbt": [ "native" ],
+    "stdio_unsupported.mbt": [ "wasm", "js" ],
+    "workspace_files_native.mbt": [ "native" ],
+    "workspace_files_unsupported.mbt": [ "wasm", "js" ],
+    "symbol_cache_native.mbt": [ "native" ],
+    "symbol_cache_unsupported.mbt": [ "wasm", "js" ],
+    "workspace_refresh_native.mbt": [ "native" ],
+    "workspace_refresh_unsupported.mbt": [ "wasm", "js" ],
+    "symbol_cache_fs_wbtest.mbt": [ "native" ],
+    "workspace_files_fs_wbtest.mbt": [ "native" ],
+    "workspace_protocol_wbtest.mbt": [ "native" ],
+  },
+)

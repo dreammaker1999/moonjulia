@@ -1,0 +1,7 @@
+import {
+  "username/julia_syntax" @jl,
+  "moonbitlang/x/fs",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")

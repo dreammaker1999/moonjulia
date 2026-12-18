@@ -1,0 +1,15 @@
+.vscode/**
+src/**
+tsconfig.json
+**/*.map
+**/*.ts
+!out/**/*.js
+
+# Ship runtime dependencies (vscode-languageclient + transitive) but drop
+# dev-only packages and their noise. node_modules is included by default;
+# exclude only what the extension never loads at runtime.
+node_modules/@types/**
+node_modules/typescript/**
+node_modules/@vscode/vsce/**
+node_modules/.bin/**
+node_modules/.package-lock.json

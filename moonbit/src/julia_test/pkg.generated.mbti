@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "username/julia_syntax/julia_test"
+
+import {
+  "username/julia_syntax",
+}
+
+// Values
+pub fn children(@julia_syntax.SyntaxNode) -> Array[@julia_syntax.SyntaxNode]
+
+pub fn run_source(String) -> RunResult
+
+// Errors
+
+// Types and methods
+pub struct Interp {
+  env : Map[String, RVal]
+  mut passed : Int32
+  mut failed : Int32
+  failures : Array[String]
+  mut testset : String
+}
+pub fn Interp::eval(Self, @julia_syntax.SyntaxNode) -> Result[RVal, String]
+pub fn Interp::eval_block_return(Self, @julia_syntax.SyntaxNode) -> Result[RVal, String]
+
+pub enum RVal {
+  RInt(Int64)
+  RFloat(Double)
+  RBool(Bool)
+  RStr(String)
+  RNothing
+  RFunc(String, Array[String], @julia_syntax.SyntaxNode)
+  RBuiltin(String)
+  RRange(Int64, Int64)
+}
+pub fn RVal::to_string(Self) -> String
+
+pub struct RunResult {
+  passed : Int32
+  failed : Int32
+  failures : Array[String]
+}
+
+// Type aliases
+
+// Traits
