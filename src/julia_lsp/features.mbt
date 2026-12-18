@@ -1,23 +1,9 @@
 ///|
-/// 安全的基础格式化：只删除行尾空白并统一文件末尾换行，不改变缩进、
-/// 运算符或 AST 结构。完整的 fatou 风格格式化器可替换此实现而不改 LSP。
+/// Format Julia source. Uses the token-based formatter for real indentation
+/// and spacing; see formatter.mbt. The `format_source_minimal` path is kept as
+/// a documented fallback reference but is no longer the primary implementation.
 pub fn format_source(source : String) -> String {
-  let normalized = source
-    .replace(old="\r\n", new="\n")
-    .replace(old="\r", new="\n")
-  let lines = normalized.split("\n").to_array()
-  let mut out = ""
-  for i, line in lines {
-    let trimmed = line.trim_end().to_owned()
-    out += trimmed
-    if i + 1 < lines.length() {
-      out += "\n"
-    }
-  }
-  if !out.is_empty() && !out.has_suffix("\n") {
-    out += "\n"
-  }
-  out
+  format_source_full(source)
 }
 
 ///|
@@ -388,7 +374,7 @@ fn hover_result(doc : Document, offset : Int32) -> @json.Json? {
                 json_string(
                   "`" +
                   name +
-                  "`\n\nNo index metadata available in the current single-document session.",
+                  "`\n\nNo indexed definition found. Local variables, function arguments, and names from packages outside the workspace are not indexed.",
                 ),
               ),
             ]),

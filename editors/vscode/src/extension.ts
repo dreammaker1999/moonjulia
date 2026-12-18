@@ -25,6 +25,14 @@ interface CliResult {
   stderr: string;
 }
 
+interface LspTextEdit {
+  range: {
+    start: { line: number; character: number };
+    end: { line: number; character: number };
+  };
+  newText: string;
+}
+
 function executablePath(): string {
   const configured = vscode.workspace
     .getConfiguration(CONFIGURATION_SECTION)
@@ -110,34 +118,73 @@ async function restartLanguageServer(): Promise<void> {
   vscode.window.showInformationMessage('Julia language server restarted.');
 }
 
+/// Ask the Julia language server directly for formatting edits. We deliberately
+/// do NOT use `vscode.executeFormatDocumentProvider`: that command dispatches to
+/// every registered formatter for the language, and the official Julia
+/// extension also registers one, so the request can be swallowed or return an
+/// empty result. Sending `textDocument/formatting` straight to our own LSP makes
+/// this deterministic regardless of which other Julia extensions are installed.
+async function formatViaLsp(
+  document: vscode.TextDocument,
+  tabSize: number,
+  insertSpaces: boolean,
+): Promise<vscode.TextEdit[]> {
+  const trace = (m: string) => cliOutput.appendLine(`[format] ${m}`);
+  trace(`start uri=${document.uri.toString()} lang=${document.languageId}`);
+  if (!client) {
+    trace('client missing, starting...');
+    await startLanguageClient();
+  }
+  trace('awaiting clientStart');
+  await clientStart;
+  const active = client;
+  if (!active) {
+    trace('ERROR: client is not running');
+    throw new Error('Julia language server is not running.');
+  }
+  trace(`client state=${active.state}, sending textDocument/formatting`);
+
+  const lspEdits = await active.sendRequest<LspTextEdit[] | null>(
+    'textDocument/formatting',
+    {
+      textDocument: { uri: document.uri.toString() },
+      options: { tabSize, insertSpaces },
+    },
+  );
+  trace(`got response: ${lspEdits ? lspEdits.length : 'null'} edits`);
+  if (!lspEdits || lspEdits.length === 0) {
+    return [];
+  }
+  return lspEdits.map((edit) => new vscode.TextEdit(
+    new vscode.Range(
+      edit.range.start.line,
+      edit.range.start.character,
+      edit.range.end.line,
+      edit.range.end.character,
+    ),
+    edit.newText,
+  ));
+}
+
 async function formatDocument(): Promise<void> {
+  cliOutput.appendLine('[format] juliaToolchain.format command invoked');
   const editor = vscode.window.activeTextEditor;
   if (!editor || editor.document.languageId !== 'julia') {
+    cliOutput.appendLine(`[format] no active julia editor (lang=${editor?.document.languageId})`);
     vscode.window.showWarningMessage('Open a Julia file to format it.');
     return;
   }
 
-  if (!client) {
-    await startLanguageClient();
-  }
-  await clientStart;
-
   const document = editor.document;
   const configuredTabSize = editor.options.tabSize;
   const configuredInsertSpaces = editor.options.insertSpaces;
-  const options: vscode.FormattingOptions = {
-    tabSize: typeof configuredTabSize === 'number' ? configuredTabSize : 4,
-    insertSpaces: typeof configuredInsertSpaces === 'boolean'
-      ? configuredInsertSpaces
-      : true,
-  };
-  const edits = await vscode.commands.executeCommand<vscode.TextEdit[] | undefined>(
-    'vscode.executeFormatDocumentProvider',
-    document.uri,
-    options,
-  );
+  const tabSize = typeof configuredTabSize === 'number' ? configuredTabSize : 4;
+  const insertSpaces = typeof configuredInsertSpaces === 'boolean'
+    ? configuredInsertSpaces
+    : true;
 
-  if (!edits || edits.length === 0) {
+  const edits = await formatViaLsp(document, tabSize, insertSpaces);
+  if (edits.length === 0) {
     vscode.window.showInformationMessage('Julia document is already formatted.');
     return;
   }
@@ -283,14 +330,7 @@ export function activate(context: vscode.ExtensionContext): void {
           !configuration.get<boolean>('format.formatOnSave', false)) {
         return;
       }
-      event.waitUntil((async () => {
-        const edits = await vscode.commands.executeCommand<vscode.TextEdit[] | undefined>(
-          'vscode.executeFormatDocumentProvider',
-          event.document.uri,
-          { tabSize: 4, insertSpaces: true },
-        );
-        return edits ?? [];
-      })());
+      event.waitUntil(formatViaLsp(event.document, 4, true));
     }),
   );
 

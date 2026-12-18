@@ -66,25 +66,101 @@ fn source_slice(text : String, node : @julia_syntax.SyntaxNode) -> String {
 }
 
 ///|
+/// Slice using the node's own start/span rather than the recursive
+/// first/last-leaf bounds. For a `call` signature such as
+/// `Base.show(io::IO, err::E)` the recursive node_end stops at the last
+/// argument (`E`), dropping the closing paren; the node span covers it.
+fn source_slice_own_span(
+  text : String,
+  node : @julia_syntax.SyntaxNode,
+) -> String {
+  let bytes = @utf8.encode(text)
+  let start = node.start()
+  let end = start + node.span()
+  if start >= 0 && end <= bytes.length() && end > start {
+    @utf8.decode_lossy(bytes[start:end])
+  } else {
+    source_slice(text, node)
+  }
+}
+
+///|
+/// Locate the method-name node inside a function/macro signature.
+/// The signature is the callee `call` node, whose first child is the callee:
+///   `foo`       -> `(call foo args)`                 -> `foo`
+///   `Base.show` -> `(call (. Base show) args)`       -> `show`
+///   `A.B.C.f`   -> `(call (. (. (. A B) C) f) args)` -> `f`
+///   `f{T}`      -> `(call (curly f T) args)`         -> `f`
+///   `Base.:+`   -> `(call (. Base (quote-: +)) ...)` -> `+`
+/// For a dotted qualifier chain the name is the rightmost child; otherwise it
+/// is the first identifier leaf (which handles curly type params and quoted
+/// operators). Taking the leftmost leaf, as a naive walk does, would index every
+/// `Base.xxx` method under the key `Base`.
+fn callee_name_node(
+  signature : @julia_syntax.SyntaxNode,
+) -> @julia_syntax.SyntaxNode? {
+  let kids = children_node(signature)
+  if kids.is_empty() {
+    return None
+  }
+  qualified_callee_name(kids[0])
+}
+
+///|
+fn qualified_callee_name(
+  node : @julia_syntax.SyntaxNode,
+) -> @julia_syntax.SyntaxNode? {
+  if node.is_leaf() && @julia_syntax.is_identifier_kind(node.kind()) {
+    return Some(node)
+  }
+  if node.kind() == @julia_syntax.k_sym_u2e {
+    // Dotted qualifier: descend into the rightmost child (the method name).
+    let kids = children_node(node)
+    if kids.is_empty() {
+      return None
+    }
+    return qualified_callee_name(kids[kids.length() - 1])
+  }
+  // `curly f{T}` / `quote-: +` / other wrappers: first identifier leaf.
+  first_identifier_leaf(node)
+}
+
+///|
 fn definition_name(text : String, node : @julia_syntax.SyntaxNode) -> String {
-  let mut current = node
-  let mut depth = 0
-  while depth < 8 {
-    if current.is_leaf() && @julia_syntax.is_identifier_kind(current.kind()) {
-      let value = source_slice(text, current)
-      // The last identifier in `Base.foo` / parametric signatures is the name.
-      if current.kind() != @julia_syntax.k_identifier || !value.has_prefix("@") {
-        return value
+  match callee_name_node(node) {
+    Some(leaf) => {
+      let value = source_slice(text, leaf)
+      if leaf.kind() != @julia_syntax.k_identifier || !value.has_prefix("@") {
+        value
+      } else {
+        ""
       }
     }
-    let kids = children_node(current)
-    if kids.is_empty() {
-      break
-    }
-    current = kids[0]
-    depth += 1
+    None => ""
   }
-  ""
+}
+
+///|
+///|
+/// Find the first identifier leaf anywhere under `node` (depth-first).
+/// Declaration headers such as `struct Foo <: Bar` nest the type name inside
+/// an operator node rather than a direct child, so a shallow scan misses it.
+fn first_identifier_leaf(
+  node : @julia_syntax.SyntaxNode,
+) -> @julia_syntax.SyntaxNode? {
+  if node.is_leaf() {
+    if @julia_syntax.is_identifier_kind(node.kind()) {
+      return Some(node)
+    }
+    return None
+  }
+  for child in children_node(node) {
+    match first_identifier_leaf(child) {
+      Some(found) => return Some(found)
+      None => ()
+    }
+  }
+  None
 }
 
 ///|
@@ -92,19 +168,10 @@ fn simple_declaration_name(
   text : String,
   node : @julia_syntax.SyntaxNode,
 ) -> String {
-  for child in children_node(node) {
-    if child.is_leaf() && @julia_syntax.is_identifier_kind(child.kind()) {
-      return source_slice(text, child)
-    }
-    if child.kind() == @julia_syntax.k_curly {
-      for nested in children_node(child) {
-        if nested.is_leaf() && @julia_syntax.is_identifier_kind(nested.kind()) {
-          return source_slice(text, nested)
-        }
-      }
-    }
+  match first_identifier_leaf(node) {
+    Some(leaf) => source_slice(text, leaf)
+    None => ""
   }
-  ""
 }
 
 ///|

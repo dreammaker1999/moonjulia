@@ -44,6 +44,61 @@ fn symbol_kind_lsp(kind : SymbolKind) -> Int32 {
 }
 
 ///|
+///|
+/// Recognize `@enum Name ... end` macrocalls and index the enum type name as a
+/// Struct-like definition. Julia's `@enum` is a macrocall in the CST, so without
+/// this the enum type name stays invisible to outline / hover / definition /
+/// references even though it is a first-class type declaration.
+fn enum_definition_from_macrocall(
+  text : String,
+  node : @julia_syntax.SyntaxNode,
+  parent : @julia_syntax.SyntaxNode?,
+) -> DocDefinition? {
+  let kids = children_node(node)
+  if kids.length() < 2 {
+    return None
+  }
+  // `(macrocall (macro_name enum) ErrorKind (block ...))`
+  let macro_name_node = kids[0]
+  if macro_name_node.kind() != @julia_syntax.k_macro_name {
+    return None
+  }
+  let macro_kids = children_node(macro_name_node)
+  let macro_leaf = if macro_kids.is_empty() {
+    macro_name_node
+  } else {
+    macro_kids[0]
+  }
+  if source_slice(text, macro_leaf) != "enum" {
+    return None
+  }
+  // The enum type name is the second child of the macrocall and is an
+  // identifier leaf in both `@enum Name begin ... end` and `@enum Name a b`.
+  let name_node = kids[1]
+  if !name_node.is_leaf() || !@julia_syntax.is_identifier_kind(name_node.kind()) {
+    return None
+  }
+  let name = source_slice(text, name_node)
+  if name.is_empty() {
+    return None
+  }
+  let selection = {
+    start: name_node.start(),
+    end: name_node.start() + name_node.span(),
+  }
+  Some({
+    name,
+    kind: Struct,
+    signature: "@enum " + name,
+    documentation: attached_docstring(text, parent),
+    start: node_start(node),
+    end: node_end(node),
+    selection_start: selection.start,
+    selection_end: selection.end,
+  })
+}
+
+///|
 fn index_syntax_symbols(
   text : String,
   root : @julia_syntax.SyntaxNode,
@@ -67,7 +122,7 @@ fn index_syntax_symbols(
             } else {
               Function
             },
-            signature: source_slice(text, signature),
+            signature: source_slice_own_span(text, signature),
             documentation: attached_docstring(text, parent),
             start,
             end,
@@ -83,6 +138,22 @@ fn index_syntax_symbols(
       let name = simple_declaration_name(text, node)
       let selection = simple_declaration_selection(text, node)
       if !name.is_empty() {
+        // Show only the declaration header (`struct Foo <: Bar`) instead of
+        // the whole body, so hover/signatureHelp stay concise. The body is
+        // still navigable via the full node range below.
+        let header_kind = if kind == @julia_syntax.k_struct {
+          "struct "
+        } else if kind == @julia_syntax.k_module {
+          "module "
+        } else {
+          "baremodule "
+        }
+        let header_kids = children_node(node)
+        let signature = if header_kids.is_empty() {
+          header_kind + name
+        } else {
+          header_kind + source_slice(text, header_kids[0])
+        }
         result.definitions.push({
           name,
           kind: if kind == @julia_syntax.k_struct {
@@ -90,7 +161,7 @@ fn index_syntax_symbols(
           } else {
             Module
           },
-          signature: source_slice(text, node),
+          signature,
           documentation: attached_docstring(text, parent),
           start: node_start(node),
           end: node_end(node),
@@ -98,6 +169,11 @@ fn index_syntax_symbols(
           selection_end: selection.end,
         })
         ignore(selection)
+      }
+    } else if kind == @julia_syntax.k_macrocall {
+      match enum_definition_from_macrocall(text, node, parent) {
+        Some(definition) => result.definitions.push(definition)
+        None => ()
       }
     }
   })
@@ -157,22 +233,16 @@ fn declaration_selection(
   text : String,
   node : @julia_syntax.SyntaxNode,
 ) -> SourceRange {
-  let mut current = node
-  let mut depth = 0
-  while depth < 12 {
-    if current.is_leaf() && @julia_syntax.is_identifier_kind(current.kind()) {
-      let start = current.start()
-      return { start, end: start + current.span(), }
+  match callee_name_node(node) {
+    Some(leaf) => {
+      let start = leaf.start()
+      { start, end: start + leaf.span(), }
     }
-    let kids = children_node(current)
-    if kids.is_empty() {
-      break
+    None => {
+      let start = node_start(node)
+      { start, end: start + source_slice(text, node).length(), }
     }
-    current = kids[0]
-    depth += 1
   }
-  let start = node_start(node)
-  { start, end: start + source_slice(text, node).length(), }
 }
 
 ///|
@@ -180,20 +250,14 @@ fn simple_declaration_selection(
   text : String,
   node : @julia_syntax.SyntaxNode,
 ) -> SourceRange {
-  for child in children_node(node) {
-    if child.is_leaf() && @julia_syntax.is_identifier_kind(child.kind()) {
-      let start = child.start()
-      return { start, end: start + child.span(), }
+  match first_identifier_leaf(node) {
+    Some(leaf) => {
+      let start = leaf.start()
+      { start, end: start + leaf.span(), }
     }
-    if child.kind() == @julia_syntax.k_curly {
-      for nested in children_node(child) {
-        if nested.is_leaf() && @julia_syntax.is_identifier_kind(nested.kind()) {
-          let start = nested.start()
-          return { start, end: start + nested.span(), }
-        }
-      }
+    None => {
+      let start = node_start(node)
+      { start, end: start + source_slice(text, node).length(), }
     }
   }
-  let start = node_start(node)
-  { start, end: start + source_slice(text, node).length(), }
 }

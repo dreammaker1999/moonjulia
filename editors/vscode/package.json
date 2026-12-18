@@ -2,7 +2,7 @@
   "name": "julia-syntax-vscode",
   "displayName": "JuliaSyntax",
   "description": "Julia language support backed by julia_syntax LSP and CLI",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "juliasyntax",
   "private": true,
   "license": "Apache-2.0",
@@ -65,6 +65,13 @@
         }
       }
     },
+    "keybindings": [
+      {
+        "command": "juliaToolchain.format",
+        "key": "shift+alt+f",
+        "when": "editorLangId == julia && editorTextFocus"
+      }
+    ],
     "commands": [
       {
         "command": "juliaToolchain.restartServer",

@@ -10,7 +10,7 @@
 /// index. The on-disk directory name is derived from this value via
 /// `symbol_cache_dir_name`, so the JSON `format` field and the directory can
 /// never drift apart again.
-let symbol_cache_format = 2
+let symbol_cache_format = 3
 
 ///|
 /// Single source of truth for the versioned on-disk cache directory. Keeping
